@@ -1,8 +1,11 @@
 {
-  "version": "4.6.29",
+  "version": "4.6.32",
   "releasedAt": "2026-11-28",
   "notes": {
     "ar": [
+      "تجاوز قراءات Firestore المتكررة التي عطّلت حفظ الإعدادات.",
+      "تقليل قراءات Firestore عند حفظ الإعدادات.",
+      "إصلاح بقاء مؤشر المزامنة عالقاً.",
       "تسريع مزامنة الإعدادات بين الأجهزة.",
       "تحسين إدارة أرقام الهواتف المفضلة بإضافة الاسم والبلدية.",
       "تبسيط نظام المهام وإزالة حقول الوصف والأولوية.",
@@ -11,6 +14,9 @@
       "تحديث ذاكرة التخزين المؤقت لضمان تطبيق التحديثات."
     ],
     "en": [
+      "Removed repeated Firestore reads that blocked settings saves.",
+      "Reduced Firestore reads when saving settings.",
+      "Fixed the sync indicator getting stuck.",
       "Improved settings sync speed across devices.",
       "Enhanced favorite phone management with name and municipality fields.",
       "Simplified task management by removing description and priority fields.",
@@ -19,6 +25,9 @@
       "Updated the cache to ensure changes are properly applied."
     ],
     "fr": [
+      "Suppression des lectures Firestore répétées qui bloquaient l’enregistrement.",
+      "Réduction des lectures Firestore lors de l’enregistrement des paramètres.",
+      "Correction de l’indicateur de synchronisation bloqué.",
       "Accélération de la synchronisation des paramètres entre appareils.",
       "Amélioration des numéros favoris avec les champs nom et commune.",
       "Simplification des tâches avec suppression des champs description et priorité.",

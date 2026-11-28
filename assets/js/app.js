@@ -866,7 +866,6 @@ const appOptions = {
                 
                 // مزامنة فورية عند استعادة الاتصال (فقط بعد اكتمال التحميل الأولي)
                 if (firestoreSync._initialLoadDone) {
-                    this.syncStatus = 'syncing';
                     setTimeout(() => {
                         console.log('🔄 إعادة مزامنة عند استعادة الاتصال...');
                         this.syncNow();
@@ -927,8 +926,7 @@ const appOptions = {
                         if (!snapshot.exists || shouldIgnoreSnapshot(snapshot)) return;
                         try {
                             const data = snapshot.data();
-                            const rawSettings = data.data ? JSON.parse(data.data) : null;
-                            if (!rawSettings) return;
+                            const rawSettings = firestoreSync.parseSettingsDocument(data);
 
                             const { _sessionDate, ...remoteSettings } = rawSettings;
                             if (JSON.stringify(remoteSettings) !== JSON.stringify(this.settings)) {

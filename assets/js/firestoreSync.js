@@ -5,6 +5,9 @@ const firestoreSync = {
     _retryCount: 0,
     _initialLoadDone: false,  // منع الكتابة قبل اكتمال أول تحميل
     _settingsSaveQueue: Promise.resolve(),
+    _settingsDeletedSentinel: '__swipex_deleted_setting_v1__',
+    _settingsNeedsOverlayRebase: false,
+    _settingsOverlayKeys: [],
 
     // تخطي التحميل الأولي (يستخدم عند العمل داخل جلسة تعاونية)
     skipInitialLoadCheck() {
@@ -86,32 +89,34 @@ const firestoreSync = {
             this.updateSyncStatus('syncing');
             try {
                 const ref = this._docRef('settings');
-                if (!ref || !window.db || typeof window.db.runTransaction !== 'function') {
+                if (!ref || !window.db) {
                     this.updateSyncStatus('error');
                     return false;
                 }
-                await window.db.runTransaction(async (transaction) => {
-                    const snapshot = await transaction.get(ref);
-                    let mergedSettings = {};
-                    if (snapshot.exists && snapshot.data().data) {
-                        try {
-                            mergedSettings = JSON.parse(snapshot.data().data);
-                        } catch (e) {
-                            throw new Error('تعذر قراءة إعدادات السحابة؛ أُوقف الحفظ لحمايتها من الاستبدال');
-                        }
-                    }
-                    keysToSave.forEach((key) => {
-                        if (Object.prototype.hasOwnProperty.call(settings, key)) {
-                            mergedSettings[key] = settings[key];
-                        } else {
-                            delete mergedSettings[key];
-                        }
-                    });
-                    transaction.set(ref, {
-                        data: JSON.stringify(mergedSettings),
-                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                    }, { merge: true });
+                const settingsObject = settings && typeof settings === 'object' ? settings : {};
+                const keysToWrite = new Set(keysToSave);
+                if (this._settingsNeedsOverlayRebase) {
+                    Object.keys(settingsObject).forEach((key) => keysToWrite.add(key));
+                    this._settingsOverlayKeys.forEach((key) => keysToWrite.add(key));
+                }
+                const settingsPatch = {};
+                keysToWrite.forEach((key) => {
+                    const serialized = Object.prototype.hasOwnProperty.call(settingsObject, key)
+                        ? JSON.stringify(settingsObject[key])
+                        : undefined;
+                    settingsPatch[key] = serialized === undefined
+                        ? this._settingsDeletedSentinel
+                        : serialized;
                 });
+                const writeTimestamp = firebase.firestore.FieldValue.serverTimestamp();
+                await ref.set({
+                    data: JSON.stringify(settingsObject),
+                    settingsV2: settingsPatch,
+                    updatedAt: writeTimestamp,
+                    settingsV2UpdatedAt: writeTimestamp
+                }, { merge: true });
+                this._settingsNeedsOverlayRebase = false;
+                this._settingsOverlayKeys = Array.from(keysToWrite);
                 this.updateSyncStatus(navigator.onLine ? 'synced' : 'offline');
                 return true;
             } catch (e) {
@@ -122,6 +127,49 @@ const firestoreSync = {
         };
         this._settingsSaveQueue = this._settingsSaveQueue.catch(() => false).then(save);
         return this._settingsSaveQueue;
+    },
+
+    parseSettingsDocument(documentData) {
+        const raw = documentData && documentData.data;
+        const settings = raw ? JSON.parse(raw) : {};
+        const overrides = documentData && documentData.settingsV2;
+        if (overrides && typeof overrides === 'object') {
+            const keys = Object.keys(overrides);
+            const timestampParts = (value) => {
+                if (value && Number.isFinite(value.seconds)) {
+                    return [value.seconds, value.nanoseconds || 0];
+                }
+                const millis = value && typeof value.toMillis === 'function'
+                    ? value.toMillis()
+                    : new Date(value).getTime();
+                return Number.isFinite(millis)
+                    ? [Math.floor(millis / 1000), Math.floor((millis % 1000) * 1000000)]
+                    : null;
+            };
+            const updated = timestampParts(documentData.updatedAt);
+            const overlayUpdated = timestampParts(documentData.settingsV2UpdatedAt);
+            const overlayIsStale = keys.length > 0 && (
+                !overlayUpdated ||
+                (updated && (updated[0] > overlayUpdated[0] ||
+                    (updated[0] === overlayUpdated[0] && updated[1] > overlayUpdated[1])))
+            );
+            this._settingsNeedsOverlayRebase = !!overlayIsStale;
+            this._settingsOverlayKeys = keys;
+            if (!overlayIsStale) {
+                keys.forEach((key) => {
+                    const value = overrides[key];
+                    if (value === this._settingsDeletedSentinel) {
+                        delete settings[key];
+                    } else {
+                        settings[key] = JSON.parse(value);
+                    }
+                });
+            }
+        } else {
+            this._settingsNeedsOverlayRebase = false;
+            this._settingsOverlayKeys = [];
+        }
+        return settings;
     },
 
     async saveArchive(archive) {
@@ -194,9 +242,8 @@ const firestoreSync = {
             
             const snap = await ref.get();
             if (snap.exists) {
-                const raw = snap.data().data;
-                const settings = raw ? JSON.parse(raw) : null;
-                if (settings) {
+                const settings = this.parseSettingsDocument(snap.data());
+                if (Object.keys(settings).length) {
                     console.log('✓ تم تحميل الإعدادات من Firestore');
                     return settings;
                 }

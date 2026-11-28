@@ -250,6 +250,7 @@ showYalidineMenu: false,
     },
     _firestoreLoaded: false,
     syncStatus: 'idle',
+    _syncNowInProgress: false,
     // مفتاح تبديل الصفحة: يُستخدم كـ :key على جذر القالب
     // Force Vue to fully unmount/remount the page tree on SPA navigation,
     // otherwise components with static props (swipex-header) are reused stale.

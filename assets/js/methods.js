@@ -5355,7 +5355,8 @@ const appMethods = {
   },
 
   async syncNow() {
-    if (this.syncStatus === "syncing") return;
+    if (this._syncNowInProgress) return;
+    this._syncNowInProgress = true;
     this.syncStatus = "syncing";
     console.log("🔄 بدء المزامنة الفورية...");
 
@@ -5430,8 +5431,13 @@ const appMethods = {
           throw e;
         });
 
-        // تحديث syncMeta بعد نجاح المزامنة
-        await firestoreSync.updateSyncMeta();
+        // تحديث syncMeta خارج مهلة الحفظ قد يترك المؤشر عالقاً عند انقطاع الشبكة.
+        await Promise.race([
+          firestoreSync.updateSyncMeta(),
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("SYNC_META_TIMEOUT")), 8000)
+          )
+        ]);
 
         this.syncStatus = saved ? "synced" : "error";
         this.syncLocalStorage();
@@ -5442,6 +5448,8 @@ const appMethods = {
     } catch (e) {
       console.error("❌ خطأ في المزامنة:", e);
       this.syncStatus = "error";
+    } finally {
+      this._syncNowInProgress = false;
     }
   },
 
