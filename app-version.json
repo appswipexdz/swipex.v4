@@ -1,15 +1,29 @@
+
 {
-  "version": "4.6.12",
-  "releasedAt": "2026-11-27",
+  "version": "4.6.27",
+  "releasedAt": "2026-11-28",
   "notes": {
     "ar": [
-      "تسريع التنقل السلس بين جميع صفحات التطبيق"
+      "تحسين إدارة أرقام الهواتف المفضلة بإضافة الاسم والبلدية لكل رقم.",
+      "تطوير نظام المهام بإضافة الوصف ومستوى الأولوية، مع تبسيط آلية إدارتها وإزالة الاعتماد على عناوين المهام.",
+      "تحديث واجهة المستخدم لدعم الحقول الجديدة في الأرقام المفضلة والمهام.",
+      "إضافة ميزة تخصيص ألوان البطاقات من الإعدادات.",
+      "تحديث إصدار ذاكرة التخزين المؤقت (Cache) لضمان نشر التحديثات بشكل صحيح."
     ],
     "en": [
-      "Speed up smooth navigation between all app pages"
+      "Enhanced favorite phone management by adding name and municipality fields.",
+      "Improved task management with description and priority fields, while simplifying task handling and removing title management.",
+      "Updated UI components to support the new favorite phone and task fields.",
+      "Added card tint customization in settings.",
+      "Updated the service worker cache version to ensure proper deployment of new updates."
     ],
     "fr": [
-      "Accélérer la navigation fluide entre toutes les pages"
+      "Amélioration de la gestion des numéros de téléphone favoris avec l'ajout des champs nom et commune.",
+      "Amélioration de la gestion des tâches grâce à l'ajout des champs description et priorité, avec une simplification de leur gestion et la suppression de la gestion des titres.",
+      "Mise à jour de l'interface pour prendre en charge les nouveaux champs des numéros favoris et des tâches.",
+      "Ajout de la personnalisation de la teinte des cartes dans les paramètres.",
+      "Mise à jour de la version du cache du service worker pour garantir le bon déploiement des nouvelles modifications."
     ]
   }
 }
+

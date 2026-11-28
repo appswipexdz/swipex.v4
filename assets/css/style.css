@@ -176,7 +176,7 @@ body.dark-mode::after {
     z-index: 10;
     /* بلا backdrop-filter: البطاقة تُعاد بناؤها مع كل تحديث/سحب،
        وتمويه الخلفية behindها مكلف جداً على الجوال */
-    background: color-mix(in srgb, var(--status-border-color, #d1d5db) 12%, #ffffff) !important;
+    background: color-mix(in srgb, var(--status-border-color, #d1d5db) var(--status-card-tint, 12%), #ffffff) !important;
     border: 1px solid rgba(255, 255, 255, 0.6);
     border-right: 4px solid var(--status-border-color, #d1d5db) !important;
     transition: transform 0.1s linear;
@@ -186,7 +186,7 @@ body.dark-mode::after {
 }
 
 .dark-mode .card-content {
-    background: color-mix(in srgb, var(--status-border-color, #d1d5db) 22%, #1e293b) !important;
+    background: color-mix(in srgb, var(--status-border-color, #d1d5db) calc(var(--status-card-tint, 12%) + 10%), #1e293b) !important;
     border-color: rgba(255, 255, 255, 0.08);
     color: #e5e7eb;
 }
@@ -511,29 +511,29 @@ select {
 
 .border-green-500 { 
     border-right: 4px solid var(--status-border-color, #10b981) !important;
-    background: color-mix(in srgb, var(--status-border-color, #10b981) 12%, #ffffff) !important;
+    background: color-mix(in srgb, var(--status-border-color, #10b981) var(--status-card-tint, 12%), #ffffff) !important;
 }
 
 .dark-mode .border-green-500 { 
-    background: color-mix(in srgb, var(--status-border-color, #10b981) 22%, #1e293b) !important;
+    background: color-mix(in srgb, var(--status-border-color, #10b981) calc(var(--status-card-tint, 12%) + 10%), #1e293b) !important;
 }
 
 .border-red-500 { 
     border-right: 4px solid var(--status-border-color, #ef4444) !important;
-    background: color-mix(in srgb, var(--status-border-color, #ef4444) 12%, #ffffff) !important;
+    background: color-mix(in srgb, var(--status-border-color, #ef4444) var(--status-card-tint, 12%), #ffffff) !important;
 }
 
 .dark-mode .border-red-500 { 
-    background: color-mix(in srgb, var(--status-border-color, #ef4444) 22%, #1e293b) !important;
+    background: color-mix(in srgb, var(--status-border-color, #ef4444) calc(var(--status-card-tint, 12%) + 10%), #1e293b) !important;
 }
 
 .border-yellow-400 { 
     border-right: 4px solid var(--status-border-color, #fbbf24) !important;
-    background: color-mix(in srgb, var(--status-border-color, #fbbf24) 12%, #ffffff) !important;
+    background: color-mix(in srgb, var(--status-border-color, #fbbf24) var(--status-card-tint, 12%), #ffffff) !important;
 }
 
 .dark-mode .border-yellow-400 { 
-    background: color-mix(in srgb, var(--status-border-color, #fbbf24) 22%, #1e293b) !important;
+    background: color-mix(in srgb, var(--status-border-color, #fbbf24) calc(var(--status-card-tint, 12%) + 10%), #1e293b) !important;
 }
 
 .border-gray-300 { 
@@ -541,11 +541,11 @@ select {
 }
 
 .status-card {
-    background: color-mix(in srgb, var(--status-border-color, #d1d5db) 12%, #ffffff) !important;
+    background: color-mix(in srgb, var(--status-border-color, #d1d5db) var(--status-card-tint, 12%), #ffffff) !important;
 }
 
 .dark-mode .status-card {
-    background: color-mix(in srgb, var(--status-border-color, #d1d5db) 22%, #1e293b) !important;
+    background: color-mix(in srgb, var(--status-border-color, #d1d5db) calc(var(--status-card-tint, 12%) + 10%), #1e293b) !important;
 }
 
 .compact-actions {
@@ -1063,6 +1063,7 @@ select {
     z-index: 50;
     padding: 0 12px 8px 12px;
 }
+
 
 .bottom-nav-inner {
     background: rgba(255, 255, 255, 0.92);

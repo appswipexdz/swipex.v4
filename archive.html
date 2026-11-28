@@ -194,7 +194,7 @@
                     'border-yellow-400': item.status === 'لا يرد' || item.status === 'مغلق' || item.status === 'رقم خاطئ',
                     'border-gray-300': !['تم التسليم','إلغاء الطلبية','لا يرد','مغلق','رقم خاطئ'].includes(item.status)
                 }"
-                    :style="{ '--status-border-color': getStatusBorderColor(item.status) }">
+                    :style="{ '--status-border-color': getStatusBorderColor(item.status), '--status-card-tint': (settings.cardTintPercent || 12) + '%' }">
                     <!-- السطر 1: رقم التتبع (يمين) | زر السجل (يسار) -->
                     <div class="flex items-center justify-between mb-3">
                         <div class="flex items-center gap-2 min-w-0">

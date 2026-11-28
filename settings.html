@@ -347,101 +347,95 @@
                     </div>
                 </div>
 
-                <!-- تنبيه المكررات -->
-                <div class="glass-panel p-4 rounded-2xl">
-                    <div class="flex items-center justify-between">
+                <!-- إعدادات البطاقات -->
+                <div class="glass-panel rounded-2xl overflow-hidden">
+                    <div @click="settingsExpanded.cards = !settingsExpanded.cards"
+                        class="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/30 transition">
                         <div class="flex items-center gap-3">
                             <div
-                                class="w-10 h-10 rounded-full bg-gradient-to-br from-red-400 to-pink-500 flex items-center justify-center">
-                                <i class="fas fa-bell text-white"></i>
+                                class="w-10 h-10 rounded-full bg-gradient-to-br from-blue-400 to-indigo-500 flex items-center justify-center">
+                                <i class="fas fa-address-card text-white"></i>
                             </div>
                             <div>
                                 <h3 class="font-bold text-gray-800 dark:text-white">
-                                    {{ t('settings.duplicates_title') }}
+                                    {{ t('settings.section_cards') }}
                                 </h3>
+                                <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('settings.cards_desc') }}</p>
+                            </div>
+                        </div>
+                        <i class="fas fa-chevron-down text-gray-400 transition-transform duration-300"
+                            :class="{ 'rotate-180': settingsExpanded.cards }"></i>
+                    </div>
+
+                    <div v-show="settingsExpanded.cards" class="px-4 pb-4 space-y-4">
+                        <div>
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-xs font-bold text-gray-600 dark:text-gray-300">
+                                    {{ t('settings.card_tint_label') }}
+                                </span>
+                                <span class="text-xs font-bold text-blue-600 dark:text-blue-400">
+                                    {{ settings.cardTintPercent || 12 }}%
+                                </span>
+                            </div>
+                            <input v-model.number="settings.cardTintPercent" @change="saveSettings"
+                                type="range" min="5" max="40" step="1"
+                                class="w-full accent-blue-600" />
+                            <p class="mt-2 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                                {{ t('settings.card_tint_desc') }}
+                            </p>
+                        </div>
+
+                        <div class="flex items-center justify-between p-3 rounded-xl bg-gray-50 dark:bg-gray-700/30">
+                            <div>
+                                <p class="text-sm font-bold text-gray-700 dark:text-gray-300">
+                                    {{ t('settings.duplicates_title') }}
+                                </p>
                                 <p class="text-xs text-gray-500 dark:text-gray-400">
                                     {{ t('settings.duplicates_desc') }}
                                 </p>
                             </div>
+                            <label class="relative inline-block w-14 h-8" dir="ltr">
+                                <input type="checkbox" v-model="settings.showDuplicates" @change="saveSettings"
+                                    class="sr-only peer" />
+                                <div
+                                    class="w-14 h-8 bg-gray-300 rounded-full peer dark:bg-gray-600 peer-checked:after:translate-x-6 after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:rounded-full after:h-6 after:w-6 after:transition-all after:shadow-md peer-checked:bg-red-600">
+                                </div>
+                            </label>
                         </div>
-                        <label class="relative inline-block w-14 h-8" dir="ltr">
-                            <input type="checkbox" v-model="settings.showDuplicates" @change="saveSettings"
-                                class="sr-only peer" />
-                            <div
-                                class="w-14 h-8 bg-gray-300 rounded-full peer dark:bg-gray-600 peer-checked:after:translate-x-6 after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:rounded-full after:h-6 after:w-6 after:transition-all after:shadow-md peer-checked:bg-red-600">
-                            </div>
-                        </label>
-                    </div>
-                </div>
 
-                <!-- تحديد توسيع البطاقة (اختيارية) -->
-                <div class="glass-panel p-4 rounded-2xl">
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center gap-3">
-                            <div
-                                class="w-10 h-10 rounded-full bg-gradient-to-br from-blue-400 to-indigo-500 flex items-center justify-center">
-                                <i class="fas fa-expand-arrows-alt text-white"></i>
-                            </div>
+                        <div class="flex items-center justify-between p-3 rounded-xl bg-gray-50 dark:bg-gray-700/30">
                             <div>
-                                <h3 class="font-bold text-gray-800 dark:text-white">
+                                <p class="text-sm font-bold text-gray-700 dark:text-gray-300">
                                     {{ t('settings.expand_handle_only_title') }}
-                                </h3>
+                                </p>
                                 <p class="text-xs text-gray-500 dark:text-gray-400">
                                     {{ t('settings.expand_handle_only_desc') }}
                                 </p>
                             </div>
+                            <label class="relative inline-block w-14 h-8" dir="ltr">
+                                <input type="checkbox" v-model="settings.expandHandleOnly" @change="saveSettings"
+                                    class="sr-only peer" />
+                                <div class="w-14 h-8 bg-gray-300 rounded-full peer dark:bg-gray-600 peer-checked:after:translate-x-6 after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:rounded-full after:h-6 after:w-6 after:transition-all after:shadow-md peer-checked:bg-blue-600"></div>
+                            </label>
                         </div>
-                        <label class="relative inline-block w-14 h-8" dir="ltr">
-                            <input type="checkbox" v-model="settings.expandHandleOnly" @change="saveSettings"
-                                class="sr-only peer" />
-                            <div
-                                class="w-14 h-8 bg-gray-300 rounded-full peer dark:bg-gray-600 peer-checked:after:translate-x-6 after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:rounded-full after:h-6 after:w-6 after:transition-all after:shadow-md peer-checked:bg-blue-600">
-                            </div>
-                        </label>
-                    </div>
-                </div>
 
-                <!-- إعدادات السحب من البطاقة (اتصال · ياليدين) — قابل للطي -->
-                <div class="glass-panel rounded-2xl overflow-hidden">
-                    <div @click="settingsExpanded.swipe = !settingsExpanded.swipe"
-                        class="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/30 transition">
-                        <div class="flex items-center gap-3">
-                            <div
-                                class="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center">
-                                <i class="fas fa-hand-pointer text-white"></i>
-                            </div>
+                        <div class="flex items-center justify-between p-3 rounded-xl bg-gray-50 dark:bg-gray-700/30">
                             <div>
-                                <h3 class="font-bold text-gray-800 dark:text-white">
-                                    {{ t('settings.swipe_title') }}
-                                </h3>
-                                <div class="flex items-center gap-2 flex-wrap text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
-                                    <span class="inline-flex items-center gap-1">
-                                        <i class="fas fa-arrows-alt-h text-emerald-500"></i>
-                                        {{ settings.swipeHandedness === 'swapped' ?
-                                        t('settings.swipe_handedness_swapped') : t('settings.swipe_handedness_normal') }}
-                                    </span>
-                                    <span class="inline-flex items-center gap-1">
-                                        <i class="fas fa-tachometer-alt text-emerald-500"></i>
-                                        {{ settings.swipeSensitivity === 'low' ? t('settings.swipe_sensitivity_low') :
-                                        settings.swipeSensitivity === 'high' ? t('settings.swipe_sensitivity_high') :
-                                        t('settings.swipe_sensitivity_medium') }}
-                                    </span>
-                                    <span class="inline-flex items-center gap-1">
-                                        <i class="fas fa-phone-alt text-emerald-500"></i>
-                                        {{ settings.swipeCallMode === 'picker' ?
-                                        t('settings.swipe_call_mode_picker') : t('settings.swipe_call_mode_chip') }}
-                                    </span>
-                                </div>
+                                <p class="text-sm font-bold text-gray-700 dark:text-gray-300">{{ t('settings.card_tracking') }}</p>
+                                <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('settings.card_tracking_desc') }}</p>
                             </div>
+                            <label class="relative inline-block w-14 h-8" dir="ltr">
+                                <input type="checkbox" v-model="settings.cardTrackingEnabled" @change="saveSettings"
+                                    class="sr-only peer" />
+                                <div class="w-14 h-8 bg-gray-300 rounded-full peer dark:bg-gray-600 peer-checked:after:translate-x-6 after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:rounded-full after:h-6 after:w-6 after:transition-all after:shadow-md peer-checked:bg-purple-600"></div>
+                            </label>
                         </div>
-                        <i class="fas fa-chevron-down text-gray-400 transition-transform duration-300"
-                            :class="{ 'rotate-180': settingsExpanded.swipe }"></i>
-                    </div>
 
-                    <div v-show="settingsExpanded.swipe" class="px-4 pb-4 space-y-4">
-                    <p class="text-xs text-gray-500 dark:text-gray-400">
-                        {{ t('settings.swipe_desc') }}
-                    </p>
+                        <div class="pt-3 border-t border-gray-200 dark:border-gray-700">
+                            <p class="text-xs font-bold text-emerald-600 dark:text-emerald-400 mb-3">
+                                {{ t('settings.swipe_title') }}
+                            </p>
+                            <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">{{ t('settings.swipe_desc') }}</p>
 
                     <!-- جهة السحب: طبيعية / معكوسة (لليدين) -->
                     <div>
@@ -526,6 +520,7 @@
                     </div>
                     </div>
                 </div>
+                </div>
 
                 <!-- أرقام مفضلة -->
                 <div class="glass-panel rounded-2xl overflow-hidden">
@@ -561,14 +556,23 @@
                             </label>
                         </div>
                         <div v-show="settings.favoritePhonesEnabled" class="space-y-3">
-                            <div class="flex gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <input v-model="newFavoritePhone" @keyup.enter="addFavoritePhone"
-                                    :placeholder="t('settings.favorites_placeholder')"
-                                    class="flex-1 p-3 rounded-xl glass-input text-gray-800 dark:text-white outline-none focus:ring-2 focus:ring-amber-500 text-sm font-mono"
+                                    :placeholder="t('favinfo.phone')"
+                                    class="w-full p-3 rounded-xl glass-input text-gray-800 dark:text-white outline-none focus:ring-2 focus:ring-amber-500 text-sm font-mono"
                                     type="tel" dir="ltr" />
+                                <input v-model="newFavoriteName" @keyup.enter="addFavoritePhone"
+                                    :placeholder="t('favinfo.name')"
+                                    class="w-full p-3 rounded-xl glass-input text-gray-800 dark:text-white outline-none focus:ring-2 focus:ring-amber-500 text-sm" />
+                                <input v-model="newFavoriteMunicipality" @keyup.enter="addFavoritePhone"
+                                    :placeholder="t('favinfo.municipality')"
+                                    class="w-full p-3 rounded-xl glass-input text-gray-800 dark:text-white outline-none focus:ring-2 focus:ring-amber-500 text-sm" />
+                            </div>
+                            <div class="flex justify-end">
                                 <button @click="addFavoritePhone"
-                                    class="px-4 py-2 rounded-xl bg-amber-500 text-white font-bold hover:bg-amber-600 transition">
+                                    class="px-5 py-2.5 rounded-xl bg-amber-500 text-white font-bold hover:bg-amber-600 transition">
                                     <i class="fas fa-plus"></i>
+                                    {{ t('settings.favorites_add') }}
                                 </button>
                             </div>
                             <div v-if="settings.favoritePhones.length > 0" class="space-y-2">
@@ -678,24 +682,6 @@
                                     </div>
                                 </label>
                             </div>
-                            <div
-                                class="flex items-center justify-between p-3 rounded-xl bg-purple-50 dark:bg-purple-900/20">
-                                <div>
-                                    <p class="text-sm font-bold text-gray-700 dark:text-gray-300">
-                                        {{ t('settings.card_tracking') }}
-                                    </p>
-                                    <p class="text-xs text-gray-500 dark:text-gray-400">
-                                        {{ t('settings.card_tracking_desc') }}
-                                    </p>
-                                </div>
-                                <label class="relative inline-block w-14 h-8" dir="ltr" @click.stop>
-                                    <input type="checkbox" v-model="settings.cardTrackingEnabled"
-                                        @change="saveSettings" class="sr-only peer" />
-                                    <div
-                                        class="w-14 h-8 bg-gray-300 rounded-full peer dark:bg-gray-600 peer-checked:after:translate-x-6 after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:rounded-full after:h-6 after:w-6 after:transition-all after:shadow-md peer-checked:bg-purple-600">
-                                    </div>
-                                </label>
-                            </div>
                             <div v-if="settings.tags.length > 0" class="flex flex-wrap gap-2">
                                 <span v-for="tag in settings.tags" :key="tag"
                                     class="px-3 py-1.5 rounded-xl text-sm font-bold flex items-center gap-2 border"
@@ -713,48 +699,6 @@
                                 {{ t('settings.tag_empty') }}
                             </p>
                         </div>
-                    </div>
-                </div>
-
-                <!-- عناوين مهام مخصصة -->
-                <div class="glass-panel rounded-2xl overflow-hidden">
-                    <div @click="settingsExpanded.taskTitles = !settingsExpanded.taskTitles"
-                        class="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/30 transition">
-                        <div class="flex items-center gap-3">
-                            <div class="w-10 h-10 rounded-full bg-gradient-to-br from-blue-400 to-indigo-500 flex items-center justify-center">
-                                <i class="fas fa-list-check text-white"></i>
-                            </div>
-                            <div>
-                                <h3 class="font-bold text-gray-800 dark:text-white">{{ t('settings.task_titles') }}</h3>
-                                <p class="text-xs text-gray-500 dark:text-gray-400">
-                                    {{ t('settings.task_titles_count', { count: settings.taskTitles.length }) }}
-                                </p>
-                            </div>
-                        </div>
-                        <i class="fas fa-chevron-down text-gray-400 transition-transform duration-300"
-                            :class="{ 'rotate-180': settingsExpanded.taskTitles }"></i>
-                    </div>
-                    <div v-show="settingsExpanded.taskTitles" class="px-4 pb-4 space-y-3">
-                        <div class="flex gap-2">
-                            <input v-model="newTaskTitle" @keyup.enter="addTaskTitle"
-                                :placeholder="t('settings.task_titles_placeholder')"
-                                class="flex-1 p-3 rounded-xl glass-input text-gray-800 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 text-sm" />
-                            <button @click="addTaskTitle"
-                                class="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-700 transition">
-                                <i class="fas fa-plus"></i>
-                            </button>
-                        </div>
-                        <div v-if="settings.taskTitles.length > 0" class="space-y-2">
-                            <div v-for="title in settings.taskTitles" :key="title"
-                                class="flex items-center gap-3 p-2.5 rounded-xl glass-panel">
-                                <i class="fas fa-list-check text-blue-500"></i>
-                                <span class="font-bold text-gray-800 dark:text-white text-sm flex-1">{{ title }}</span>
-                                <button @click="removeTaskTitle(title)" class="text-gray-400 hover:text-red-500 transition">
-                                    <i class="fas fa-trash-alt text-xs"></i>
-                                </button>
-                            </div>
-                        </div>
-                        <p v-else class="text-xs text-gray-400 text-center py-2">{{ t('settings.task_titles_empty') }}</p>
                     </div>
                 </div>
 

@@ -1976,13 +1976,21 @@ const appMethods = {
 
   addFavoritePhone() {
     const phone = (this.newFavoritePhone || "").trim();
+    const name = (this.newFavoriteName || "").trim();
+    const municipality = (this.newFavoriteMunicipality || "").trim();
     if (!phone) return;
     const exists = this.settings.favoritePhones.some(
       (fav) => (typeof fav === 'string' ? fav : fav.phone) === phone
     );
     if (exists) return;
-    this.settings.favoritePhones.push({ phone: phone, name: '', municipality: '' });
+    this.settings.favoritePhones.push({
+      phone,
+      name,
+      municipality
+    });
     this.newFavoritePhone = "";
+    this.newFavoriteName = "";
+    this.newFavoriteMunicipality = "";
     this.saveSettings();
   },
 
@@ -4795,25 +4803,6 @@ const appMethods = {
   },
 
   // ========== Custom Statuses ==========
-  addTaskTitle() {
-    const name = String(this.newTaskTitle || "").trim();
-    if (!name) return;
-    this.settings.taskTitles = Array.isArray(this.settings.taskTitles)
-      ? this.settings.taskTitles
-      : [];
-    if (this.settings.taskTitles.includes(name)) return;
-    this.settings.taskTitles.push(name);
-    this.newTaskTitle = "";
-    this.saveSettings();
-  },
-
-  removeTaskTitle(name) {
-    this.settings.taskTitles = (Array.isArray(this.settings.taskTitles)
-      ? this.settings.taskTitles
-      : []).filter((title) => title !== name);
-    this.saveSettings();
-  },
-
   addCustomStatus() {
     const name = this.newCustomStatus.name.trim();
     if (!name) return;
