@@ -1,28 +1,27 @@
-
 {
-  "version": "4.6.27",
+  "version": "4.6.28",
   "releasedAt": "2026-11-28",
   "notes": {
     "ar": [
-      "تحسين إدارة أرقام الهواتف المفضلة بإضافة الاسم والبلدية لكل رقم.",
-      "تطوير نظام المهام بإضافة الوصف ومستوى الأولوية، مع تبسيط آلية إدارتها وإزالة الاعتماد على عناوين المهام.",
-      "تحديث واجهة المستخدم لدعم الحقول الجديدة في الأرقام المفضلة والمهام.",
-      "إضافة ميزة تخصيص ألوان البطاقات من الإعدادات.",
-      "تحديث إصدار ذاكرة التخزين المؤقت (Cache) لضمان نشر التحديثات بشكل صحيح."
+      "تحسين إدارة أرقام الهواتف المفضلة بإضافة الاسم والبلدية.",
+      "تبسيط نظام المهام وإزالة حقول الوصف والأولوية.",
+      "تحويل عناوين المهام إلى قائمة عناوين محفوظة قابلة للإضافة والحذف.",
+      "تحديث الواجهة وإضافة تخصيص ألوان البطاقات.",
+      "تحديث ذاكرة التخزين المؤقت لضمان تطبيق التحديثات."
     ],
     "en": [
-      "Enhanced favorite phone management by adding name and municipality fields.",
-      "Improved task management with description and priority fields, while simplifying task handling and removing title management.",
-      "Updated UI components to support the new favorite phone and task fields.",
-      "Added card tint customization in settings.",
-      "Updated the service worker cache version to ensure proper deployment of new updates."
+      "Enhanced favorite phone management with name and municipality fields.",
+      "Simplified task management by removing description and priority fields.",
+      "Replaced task titles with a saved, editable address list.",
+      "Updated the UI and added card color customization.",
+      "Updated the cache to ensure changes are properly applied."
     ],
     "fr": [
-      "Amélioration de la gestion des numéros de téléphone favoris avec l'ajout des champs nom et commune.",
-      "Amélioration de la gestion des tâches grâce à l'ajout des champs description et priorité, avec une simplification de leur gestion et la suppression de la gestion des titres.",
-      "Mise à jour de l'interface pour prendre en charge les nouveaux champs des numéros favoris et des tâches.",
-      "Ajout de la personnalisation de la teinte des cartes dans les paramètres.",
-      "Mise à jour de la version du cache du service worker pour garantir le bon déploiement des nouvelles modifications."
+      "Amélioration des numéros favoris avec les champs nom et commune.",
+      "Simplification des tâches avec suppression des champs description et priorité.",
+      "Remplacement des titres des tâches par une liste d'adresses enregistrées et modifiables.",
+      "Mise à jour de l'interface et ajout de la personnalisation des couleurs des cartes.",
+      "Mise à jour du cache pour garantir l'application des modifications."
     ]
   }
 }

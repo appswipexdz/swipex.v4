@@ -714,29 +714,77 @@
         <div class="p-4 space-y-4 overflow-y-auto">
             <div>
                 <label class="block text-sm font-semibold text-gray-600 dark:text-gray-300 mb-2">{{ t('task_composer.title_label') }}</label>
-                <input v-model="draft.title" type="text" :placeholder="t('task_composer.title_placeholder')"
-                    class="w-full p-3 rounded-xl glass-input text-gray-800 dark:text-white outline-none focus:ring-2 focus:ring-blue-500">
-            </div>
-
-            <div>
-                <label class="block text-sm font-semibold text-gray-600 dark:text-gray-300 mb-2">{{ t('task_composer.description') }}</label>
-                <textarea v-model="draft.description" rows="2"
-                    :placeholder="t('task_composer.description_placeholder')"
-                    class="w-full p-3 rounded-xl glass-input text-gray-800 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 resize-none"></textarea>
-            </div>
-
-            <div>
-                <label class="block text-sm font-semibold text-gray-600 dark:text-gray-300 mb-2">{{ t('task_composer.priority') }}</label>
-                <div class="grid grid-cols-4 gap-2">
-                    <button v-for="p in taskPriorities" :key="p.value" type="button"
-                        @click="draft.priority = p.value"
-                        class="py-2 rounded-xl text-xs font-bold border transition-all"
-                        :class="draft.priority === p.value
-                            ? 'bg-blue-600 text-white border-blue-500 shadow-lg'
-                            : 'glass-panel text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-blue-300'">
-                        <i class="fas" :class="p.icon + ' ml-1'"></i>
-                        {{ t(p.labelKey) }}
+                <!-- العنوان: حقل حر + قائمة عناوين يحفظها المستخدم -->
+                <div class="flex items-center gap-2">
+                    <input v-model="draft.title" @input="onTitleInput" type="text"
+                        :placeholder="t('task_composer.title_placeholder')"
+                        class="flex-1 min-w-0 p-3 rounded-xl glass-input text-gray-800 dark:text-white outline-none focus:ring-2 focus:ring-blue-500">
+                    <button type="button" @click="toggleTitlePicker"
+                        :aria-label="t('task_composer.title_list')" :title="t('task_composer.title_list')"
+                        class="w-12 h-12 flex-shrink-0 rounded-xl glass-input flex items-center justify-center transition"
+                        :class="showTitlePicker
+                            ? 'text-blue-600 dark:text-blue-400 ring-2 ring-blue-500/40'
+                            : 'text-gray-400 hover:text-blue-600 dark:hover:text-blue-400'">
+                        <i class="fas" :class="showTitlePicker ? 'fa-chevron-up' : 'fa-list'"></i>
                     </button>
+                </div>
+
+                <div v-if="showTitlePicker"
+                    class="mt-2 glass-panel rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700">
+                    <!-- إضافة العنوان المكتوب إلى القائمة -->
+                    <button v-if="canAddCurrentTitle" type="button" @click="addCurrentTitle"
+                        class="w-full p-3 text-start bg-blue-50 dark:bg-blue-900/20 border-b border-blue-100 dark:border-blue-900/40 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition flex items-center gap-2">
+                        <i class="fas fa-plus text-blue-600 dark:text-blue-400 text-xs"></i>
+                        <span class="text-sm font-bold text-blue-700 dark:text-blue-300 truncate">
+                            {{ t('task_composer.title_add') }} «{{ draft.title }}»
+                        </span>
+                    </button>
+
+                    <div class="max-h-56 overflow-y-auto">
+                        <div v-if="titleOptions.length === 0" class="p-4 text-center">
+                            <p class="text-sm font-bold text-gray-500 dark:text-gray-400">
+                                {{ t('task_composer.title_empty') }}
+                            </p>
+                            <p class="text-xs text-gray-400 mt-1">{{ t('task_composer.title_empty_hint') }}</p>
+                        </div>
+
+                        <div v-for="title in titleOptions" :key="title"
+                            class="border-b border-gray-100 dark:border-gray-700 last:border-b-0">
+                            <!-- تأكيد حذف العنوان (خطوتان لحماية القائمة) -->
+                            <div v-if="titlePendingDelete === title" class="p-3 bg-red-50 dark:bg-red-900/20">
+                                <p class="text-xs font-bold text-red-700 dark:text-red-300">
+                                    <i class="fas fa-triangle-exclamation"></i>
+                                    {{ t('task_composer.title_delete_confirm') }}
+                                </p>
+                                <p class="text-[11px] text-red-600/80 dark:text-red-300/80 mt-1">
+                                    {{ t('task_composer.title_delete_hint') }}
+                                </p>
+                                <div class="flex gap-2 mt-2">
+                                    <button type="button" @click="cancelDeleteTitle"
+                                        class="flex-1 py-1.5 rounded-lg text-xs font-bold text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition">
+                                        {{ t('common.cancel') }}
+                                    </button>
+                                    <button type="button" @click="confirmDeleteTitle(title)"
+                                        class="flex-1 py-1.5 rounded-lg text-xs font-bold bg-red-600 text-white hover:bg-red-700 transition">
+                                        {{ t('common.delete') }}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div v-else class="flex items-center gap-2 p-2.5">
+                                <button type="button" @click="pickTitle(title)"
+                                    class="flex-1 min-w-0 text-start flex items-center gap-2 px-1 py-1 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/40 transition">
+                                    <i class="fas fa-list-check text-blue-500 text-xs flex-shrink-0"></i>
+                                    <span class="text-sm font-bold text-gray-800 dark:text-gray-100 truncate">{{ title }}</span>
+                                </button>
+                                <button type="button" @click.stop="requestDeleteTitle(title)"
+                                    :aria-label="t('task_composer.title_delete')" :title="t('task_composer.title_delete')"
+                                    class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition flex-shrink-0">
+                                    <i class="fas fa-trash-alt text-xs"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -887,14 +935,28 @@
             linkParcelQuery: rootState("linkParcelQuery"),
             showParcelPicker: rootState("showParcelPicker"),
             draft: rootState("draft"),
-            taskPriorities() {
-                const ts = this.$root.taskStore;
-                if (!ts || !ts.PRIORITIES) return [];
-                return ts.PRIORITIES.map((p) => ({
-                    ...p,
-                    // labelKey: مفتاح الترجمة — القيمة `label` تبقى العربية (داخلية)
-                    labelKey: "task_priority." + p.value,
-                }));
+            // --- قائمة العناوين المحفوظة ---
+            showTitlePicker: rootState("showTitlePicker"),
+            titlePendingDelete: rootState("titlePendingDelete"),
+            taskTitles() {
+                return Array.isArray(this.$root.taskTitles) ? this.$root.taskTitles : [];
+            },
+            // فلترة العناوين بحسب ما كُتب في الحقل.
+            // إن كان المكتوب عنواناً محفوظاً نعرض القائمة كاملة (لا فلترة مربكة).
+            titleOptions() {
+                const list = this.taskTitles;
+                const raw = String((this.draft && this.draft.title) || "").replace(/\s+/g, " ").trim();
+                if (!raw) return list;
+                const q = raw.toLowerCase();
+                if (list.some((title) => title.toLowerCase() === q)) return list;
+                return list.filter((title) => title.toLowerCase().indexOf(q) !== -1);
+            },
+            // هل يمكن إضافة العنوان المكتوب الآن إلى القائمة؟
+            canAddCurrentTitle() {
+                const raw = String((this.draft && this.draft.title) || "").replace(/\s+/g, " ").trim();
+                if (!raw) return false;
+                const key = raw.toLowerCase();
+                return !this.taskTitles.some((title) => title.toLowerCase() === key);
             },
             linkedParcel() {
                 return this.$root.linkedParcel || null;
@@ -1063,6 +1125,29 @@
             },
             saveTask() {
                 if (this.$root.saveTask) this.$root.saveTask();
+            },
+            // قائمة العناوين المحفوظة (المنطق في tasks.js على $root)
+            onTitleInput() {
+                // بعد أن يكتب المستخدم عنوانه، لم يعد العنوان مقترحاً آلياً
+                if (this.draft) this.draft.autoGenerated = false;
+            },
+            toggleTitlePicker() {
+                if (this.$root.toggleTitlePicker) this.$root.toggleTitlePicker();
+            },
+            pickTitle(title) {
+                if (this.$root.pickTaskTitle) this.$root.pickTaskTitle(title);
+            },
+            addCurrentTitle() {
+                if (this.$root.addCurrentTaskTitle) this.$root.addCurrentTaskTitle();
+            },
+            requestDeleteTitle(title) {
+                if (this.$root.requestDeleteTaskTitle) this.$root.requestDeleteTaskTitle(title);
+            },
+            cancelDeleteTitle() {
+                if (this.$root.cancelDeleteTaskTitle) this.$root.cancelDeleteTaskTitle();
+            },
+            confirmDeleteTitle(title) {
+                if (this.$root.confirmDeleteTaskTitle) this.$root.confirmDeleteTaskTitle(title);
             },
             toggleParcelPicker() {
                 if (this.$root.toggleParcelPicker) this.$root.toggleParcelPicker();

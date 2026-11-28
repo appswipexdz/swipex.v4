@@ -108,6 +108,8 @@ showYalidineMenu: false,
         tagOrder: [],
         customStatuses: [],
         statusGroups: [],
+        // قائمة عناوين المهام التي ينشئها المستخدم (تُستخدم في نافذة المهمة)
+        taskTitles: [],
         smsContentLength: 10,
         smsOnStatusClosed: false,
         smsOnStatusNoAnswer: false,

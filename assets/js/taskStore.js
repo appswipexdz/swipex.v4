@@ -1,7 +1,7 @@
 // ============================================
 // assets/js/taskStore.js
 // طبقة بيانات نظام المهام الجديد
-// - نموذج المهمة (title / description / priority / status / dueDate / ...)
+// - نموذج المهمة (title / status / dueDate / dueTime / notes / tracking / ...)
 // - ترحيل تلقائي من شكل المهام القديم إلى الشكل الجديد
 // - عمليات ناعمة (soft) حتى لا تفقد أي مهمة بالخطأ
 // ملاحظة: لا يتعامل هذا الملف مع الشبكة إطلاقاً.
@@ -17,26 +17,12 @@
         DELETED: "deleted",
     };
 
-    const PRIORITIES = [
-        { value: "low", label: "منخفضة", icon: "fa-arrow-down", order: 0 },
-        { value: "medium", label: "متوسطة", icon: "fa-minus", order: 1 },
-        { value: "high", label: "عالية", icon: "fa-arrow-up", order: 2 },
-        { value: "urgent", label: "عاجلة", icon: "fa-bolt", order: 3 },
-    ];
-
-    const PRIORITY_VALUES = PRIORITIES.map((p) => p.value);
-
     function nowIso() {
         return new Date().toISOString();
     }
 
     function str(value) {
         return typeof value === "string" ? value : value == null ? "" : String(value);
-    }
-
-    function normalizePriority(value) {
-        const v = str(value).toLowerCase().trim();
-        return PRIORITY_VALUES.indexOf(v) !== -1 ? v : "medium";
     }
 
     function normalizeStatus(value, completedFlag) {
@@ -61,10 +47,9 @@
         const hasTitle = typeof src.title === "string" && src.title.trim() !== "";
         const legacyText = str(src.description).trim();
 
-        // المهمة القديمة كانت تملك "description" فقط ⇒ نرفعها إلى "title"
-        // ونُفرغ "description" حتى لا يتكرر النص في البطاقة.
+        // المهمة القديمة كانت تملك "description" فقط ⇒ نرفعها إلى "title".
+        // حقلا الوصف والأولوية أُلغيا من نظام المهام، فلا يُحفظان بعد الآن.
         const title = hasTitle ? src.title.trim() : legacyText;
-        const description = hasTitle ? str(src.description).trim() : "";
 
         const status = normalizeStatus(src.status, src.completed === true);
         const createdAt = str(src.createdAt) || nowIso();
@@ -72,8 +57,6 @@
         return {
             id: src.id != null ? src.id : Date.now() + Math.floor(Math.random() * 1000),
             title: title,
-            description: description,
-            priority: normalizePriority(src.priority),
             status: status,
             dueDate: str(src.dueDate),
             dueTime: str(src.dueTime) || str(src.reminderTime),
@@ -131,12 +114,11 @@
     }
 
     /**
-     * ترتيب العرض: غير المكتملة أولاً (الأقرب موعداً ثم الأعلى أولوية).
+     * ترتيب العرض: غير المكتملة أولاً (الأقرب موعداً ثم الأقرب وقتاً).
      * المكتملة بترتيب عكسي: الأحدث إكمالاً في الأعلى.
      * completedAt / dueDate غير مضبوطة تُدفع لآخر القائمة.
      */
     function sortForDisplay(list) {
-        const weight = { urgent: 3, high: 2, medium: 1, low: 0 };
         return list.slice().sort((a, b) => {
             const ac = a.status === STATUS.COMPLETED ? 1 : 0;
             const bc = b.status === STATUS.COMPLETED ? 1 : 0;
@@ -158,9 +140,6 @@
             const bt = b.dueTime || "99:99";
             if (at !== bt) return at < bt ? -1 : 1;
 
-            const ap = (weight[a.priority] || 0) - (weight[b.priority] || 0);
-            if (ap !== 0) return -ap;
-
             return str(b.createdAt) < str(a.createdAt) ? -1 : 1;
         });
     }
@@ -170,8 +149,6 @@
         const task = normalizeTask({
             id: Date.now() + Math.floor(Math.random() * 1000),
             title: src.title,
-            description: src.description,
-            priority: src.priority,
             status: STATUS.PENDING,
             dueDate: src.dueDate,
             dueTime: src.dueTime,
@@ -244,15 +221,8 @@
         return !!task && task.status === STATUS.PENDING && task.dueDate === todayString();
     }
 
-    function priorityMeta(value) {
-        return (
-            PRIORITIES.find((p) => p.value === normalizePriority(value)) || PRIORITIES[1]
-        );
-    }
-
     global.taskStore = {
         STATUS: STATUS,
-        PRIORITIES: PRIORITIES,
         normalizeTask: normalizeTask,
         normalizeList: normalizeList,
         isDeleted: isDeleted,
@@ -264,7 +234,6 @@
         activeList: activeList,
         visibleList: visibleList,
         sortForDisplay: sortForDisplay,
-        priorityMeta: priorityMeta,
         findById: findById,
         findByTracking: findByTracking,
         createTask: createTask,

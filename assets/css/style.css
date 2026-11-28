@@ -2128,28 +2128,6 @@ select {
 
 
 
-.task-priority {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 3px 9px;
-    border-radius: 9999px;
-    font-size: 0.65rem;
-    font-weight: 800;
-    line-height: 1.4;
-    white-space: nowrap;
-}
-
-.task-priority-low { background: #f3f4f6; color: #4b5563; }
-.task-priority-medium { background: #dbeafe; color: #1d4ed8; }
-.task-priority-high { background: #fed7aa; color: #c2410c; }
-.task-priority-urgent { background: #fee2e2; color: #b91c1c; }
-
-.dark-mode .task-priority-low { background: #374151; color: #d1d5db; }
-.dark-mode .task-priority-medium { background: #1e3a8a; color: #bfdbfe; }
-.dark-mode .task-priority-high { background: #7c2d12; color: #fed7aa; }
-.dark-mode .task-priority-urgent { background: #7f1d1d; color: #fecaca; }
-
 .task-check {
     width: 26px;
     height: 26px;

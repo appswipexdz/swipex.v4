@@ -4532,7 +4532,7 @@ const appMethods = {
         reminderTime === currentTime &&
         !task.triggered
       ) {
-        const taskText = task.title || task.description || this.t("notifications.task_fallback");
+        const taskText = task.title || this.t("notifications.task_fallback");
         this.addNotification({
           type: "task",
           title: this.t("notifications.task_title"),
@@ -4594,7 +4594,7 @@ const appMethods = {
         reminders.push({
           type: "task",
           id: t.id,
-          description: t.title || t.description || this.t("notifications.task_fallback"),
+          description: t.title || this.t("notifications.task_fallback"),
           time: reminderTime,
         });
       }
