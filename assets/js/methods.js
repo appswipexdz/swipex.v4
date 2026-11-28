@@ -1122,13 +1122,11 @@ const appMethods = {
     this.saveDataDeferred(delay);
   },
 
-  // options.lightweight: حفظ بعد إعادة الترتيب فقط — يُرسل الطرود
-  // المعدَّلة والأرشيف المحمل محلياً، ويتجاوز كتابة المهام/البيانات
-  // الوصفية التي لم تتغيّر (تقليل زمن الكتابة والتجمّد).
+  // options.lightweight: تخطّي كتابة المهام غير المعدّلة.
+  // options.deferLocal: بدء طلب Firestore قبل تسلسل نسخة localStorage الكبيرة.
   saveData(options) {
     const lightweight = !!(options && options.lightweight);
-    // حفظ محلي فوري
-    localStorage.setItem(
+    const persistLocally = () => localStorage.setItem(
       "swipex_pro_v2",
       JSON.stringify({
         parcels: this.parcels,
@@ -1139,8 +1137,11 @@ const appMethods = {
         lastUpdate: new Date().toISOString(),
       }),
     );
+    let savePromise = null;
+    let savePayload = null;
+    let settingsRevision = null;
 
-    // حفظ في Firestore فوري (بدون تأخير)
+    // ابدأ المزامنة أولاً؛ localStorage يتضمن قوائم قديمة وكبيرة من الطرود.
     if (firestoreSync.isAvailable()) {
       let pushedDirty = false;
 
@@ -1156,10 +1157,9 @@ const appMethods = {
         firestoreSync.pushDirtyArchiveEntries(this._dirtyArchive, t => this.archive[t]);
       }
 
-      const savePayload = {};
-      // في الحفظ الخفيف لم تتغيّر المهام: تخطّي كتابتها (وفّر طبقة كتابة كاملة)
+      savePayload = {};
+      // المهام لا تتغير عند حفظ إعدادات الواجهة.
       if (!lightweight) savePayload.tasks = this.tasks;
-      let settingsRevision = null;
       // الإعدادات تُرسَل فقط إن تغيّرت فعلاً منذ آخر إرسال ناجح، وبعد اكتمال أول تحميل للجلسة
       if (this._settingsDirty && firestoreSync._initialLoadDone) {
         settingsRevision = this._settingsRevision;
@@ -1169,15 +1169,25 @@ const appMethods = {
         );
       }
 
-      // لا شيء سحابي للإرسال: لا داعي لطبقة الكتابة والبيانات الوصفية
-      if (Object.keys(savePayload).length === 0) {
-        if (!pushedDirty) this.syncStatus = "synced";
-        return;
+      if (Object.keys(savePayload).length > 0) {
+        this.syncStatus = "syncing";
+        savePromise = firestoreSync.saveAll(savePayload);
+      } else if (!pushedDirty) {
+        this.syncStatus = "synced";
       }
+    }
 
-      this.syncStatus = "syncing";
-      firestoreSync
-        .saveAll(savePayload)
+    if (options && options.deferLocal) {
+      Promise.resolve().then(persistLocally).catch((error) => {
+        console.error("❌ تعذر حفظ البيانات محلياً:", error);
+        this.syncStatus = "error";
+      });
+    } else {
+      persistLocally();
+    }
+
+    if (savePromise) {
+      savePromise
         .then((ok) => {
           this.syncStatus = ok ? "synced" : "error";
           if (ok && savePayload.settings) {
@@ -1185,7 +1195,6 @@ const appMethods = {
             const savedSettings = JSON.stringify(savePayload.settings);
             this._settingsDirty = settingsRevision !== this._settingsRevision || currentSettings !== savedSettings;
             if (!this._settingsDirty) {
-              this._settingsLocalUpdatedAt = new Date().toISOString();
               this._settingsSnapshot = JSON.stringify(this.settings);
               this._settingsChangedKeys = [];
             }
@@ -1764,8 +1773,9 @@ const appMethods = {
     this.collectChangedSettingsKeys();
     this._settingsRevision = (this._settingsRevision || 0) + 1;
     this._settingsDirty = true;
+    this._settingsLocalUpdatedAt = new Date().toISOString();
     this.persistBootPrefs();
-    this.saveData();
+    this.saveData({ lightweight: true, deferLocal: true });
   },
 
   collectChangedSettingsKeys() {

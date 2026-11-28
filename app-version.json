@@ -1,8 +1,9 @@
 {
-  "version": "4.6.28",
+  "version": "4.6.29",
   "releasedAt": "2026-11-28",
   "notes": {
     "ar": [
+      "تسريع مزامنة الإعدادات بين الأجهزة.",
       "تحسين إدارة أرقام الهواتف المفضلة بإضافة الاسم والبلدية.",
       "تبسيط نظام المهام وإزالة حقول الوصف والأولوية.",
       "تحويل عناوين المهام إلى قائمة عناوين محفوظة قابلة للإضافة والحذف.",
@@ -10,6 +11,7 @@
       "تحديث ذاكرة التخزين المؤقت لضمان تطبيق التحديثات."
     ],
     "en": [
+      "Improved settings sync speed across devices.",
       "Enhanced favorite phone management with name and municipality fields.",
       "Simplified task management by removing description and priority fields.",
       "Replaced task titles with a saved, editable address list.",
@@ -17,6 +19,7 @@
       "Updated the cache to ensure changes are properly applied."
     ],
     "fr": [
+      "Accélération de la synchronisation des paramètres entre appareils.",
       "Amélioration des numéros favoris avec les champs nom et commune.",
       "Simplification des tâches avec suppression des champs description et priorité.",
       "Remplacement des titres des tâches par une liste d'adresses enregistrées et modifiables.",

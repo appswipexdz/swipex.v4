@@ -893,82 +893,81 @@ const appOptions = {
                     console.log('⚠ تم إلغاء Firestore listener السابق');
                 }
                 
-                // الاستماع للتغييرات في parcels والإعدادات معاً
-                this.firestoreUnsub = window.db
-                    .collection('users')
-                    .doc(uid)
-                    .collection('data')
-                    .onSnapshot(
-                        (snapshot) => {
-                            // إعادة تعيين عدد المحاولات عند النجاح
-                            this._firestoreRetries = 0;
-                            
-                            // تجاهل التحديثات من الكاش المحلي قبل اكتمال التحميل الأولي
-                            if (!firestoreSync._initialLoadDone && snapshot.metadata.fromCache) {
-                                console.log('⏳ تجاهل بيانات الكاش - في انتظار التحميل الأولي');
-                                return;
-                            }
-                            
-                            let updated = false;
-                            
-                            snapshot.docChanges().forEach((change) => {
-                                if (change.type === 'modified' || change.type === 'added') {
-                                    const doc = change.doc;
-                                    const data = doc.data();
-                                    
-                                    // تحديث الإعدادات
-                                    if (doc.id === 'settings') {
-                                        const rawSettings = data.data ? JSON.parse(data.data) : null;
-                                        if (rawSettings) {
-                                            const { _sessionDate, ...remoteSettings } = rawSettings;
-                                            if (JSON.stringify(remoteSettings) !== JSON.stringify(this.settings)) {
-                                                console.log('🔄 تحديث الإعدادات من Firestore');
-                                                this.settings = { ...this.settings, ...remoteSettings };
-                                                this.applyTheme();
-                                                this.applyLanguageDirection();
-                                                updated = true;
-                                            }
-                                        }
-                                    }
-                                    
-                                    // تحديث المهام (تُوحَّد للشكل الجديد قبل الاستخدام)
-                                    if (doc.id === 'tasks') {
-                                        const rawTasks = data.data ? JSON.parse(data.data) : [];
-                                        const remoteTasks = (window.taskStore ? window.taskStore.normalizeList(rawTasks) : rawTasks);
-                                        if (JSON.stringify(remoteTasks) !== JSON.stringify(this.tasks)) {
-                                            console.log('🔄 تحديث المهام من Firestore:', remoteTasks.length, 'مهمة');
-                                            this.tasks = remoteTasks;
-                                            updated = true;
-                                        }
-                                    }
-                                }
-                            });
-                            
-                            if (updated) {
-                                this.saveFilters();
-                                this.syncLocalStorage();
-                                console.log('✓ تمت جميع التحديثات من Firestore');
-                            }
-                        },
-                        (error) => {
-                            console.error('❌ خطأ في Firestore listener:', error.message);
-                            console.log('🔄 محاولة إعادة تفعيل المستمع...');
-                            
-                            this._firestoreRetries = (this._firestoreRetries || 0) + 1;
-                            
-                            // تحديد التأخير بناءً على عدد المحاولات (exponential backoff)
-                            const retryDelay = Math.min(this._firestoreRetries * 2000, 30000);
-                            console.log(`محاولة رقم ${this._firestoreRetries} (بعد ${retryDelay}ms)`);
-                            
-                            setTimeout(() => {
-                                if (navigator.onLine && this._firestoreRetries < 10) {
-                                    this.initFirestoreListener();
-                                }
-                            }, retryDelay);
+                const dataRef = window.db.collection('users').doc(uid).collection('data');
+                const handleListenerError = (error) => {
+                    console.error('❌ خطأ في Firestore listener:', error.message);
+                    console.log('🔄 محاولة إعادة تفعيل المستمع...');
+
+                    this._firestoreRetries = (this._firestoreRetries || 0) + 1;
+                    const retryDelay = Math.min(this._firestoreRetries * 2000, 30000);
+                    console.log(`محاولة رقم ${this._firestoreRetries} (بعد ${retryDelay}ms)`);
+
+                    setTimeout(() => {
+                        if (navigator.onLine && this._firestoreRetries < 10) {
+                            this.initFirestoreListener();
                         }
-                    );
+                    }, retryDelay);
+                };
+                const shouldIgnoreSnapshot = (snapshot) => {
+                    this._firestoreRetries = 0;
+                    if (!firestoreSync._initialLoadDone && snapshot.metadata.fromCache) {
+                        console.log('⏳ تجاهل بيانات الكاش - في انتظار التحميل الأولي');
+                        return true;
+                    }
+                    return false;
+                };
+                const persistRemoteUpdate = () => {
+                    this.saveFilters();
+                    this.debouncedSyncLocalStorage();
+                    console.log('✓ تمت مزامنة البيانات من Firestore');
+                };
+
+                const settingsUnsub = dataRef.doc('settings').onSnapshot(
+                    (snapshot) => {
+                        if (!snapshot.exists || shouldIgnoreSnapshot(snapshot)) return;
+                        try {
+                            const data = snapshot.data();
+                            const rawSettings = data.data ? JSON.parse(data.data) : null;
+                            if (!rawSettings) return;
+
+                            const { _sessionDate, ...remoteSettings } = rawSettings;
+                            if (JSON.stringify(remoteSettings) !== JSON.stringify(this.settings)) {
+                                console.log('🔄 تحديث الإعدادات من Firestore');
+                                this.settings = { ...this.settings, ...remoteSettings };
+                                this.applyTheme();
+                                this.applyLanguageDirection();
+                                persistRemoteUpdate();
+                            }
+                        } catch (error) {
+                            console.error('❌ تعذر تطبيق إعدادات Firestore:', error);
+                        }
+                    },
+                    handleListenerError
+                );
+                const tasksUnsub = dataRef.doc('tasks').onSnapshot(
+                    (snapshot) => {
+                        if (!snapshot.exists || shouldIgnoreSnapshot(snapshot)) return;
+                        try {
+                            const data = snapshot.data();
+                            const rawTasks = data.data ? JSON.parse(data.data) : [];
+                            const remoteTasks = (window.taskStore ? window.taskStore.normalizeList(rawTasks) : rawTasks);
+                            if (JSON.stringify(remoteTasks) !== JSON.stringify(this.tasks)) {
+                                console.log('🔄 تحديث المهام من Firestore:', remoteTasks.length, 'مهمة');
+                                this.tasks = remoteTasks;
+                                persistRemoteUpdate();
+                            }
+                        } catch (error) {
+                            console.error('❌ تعذر تطبيق مهام Firestore:', error);
+                        }
+                    },
+                    handleListenerError
+                );
+                this.firestoreUnsub = () => {
+                    settingsUnsub();
+                    tasksUnsub();
+                };
                 
-                console.log('✓ تم تفعيل Firestore listener للمزامنة الفورية (settings, tasks)');
+                console.log('✓ تم تفعيل مستمعي Firestore المباشرين للإعدادات والمهام');
             } catch (e) {
                 console.error('❌ فشل تفعيل Firestore listener:', e);
             }
