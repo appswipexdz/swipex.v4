@@ -528,6 +528,11 @@ const appOptions = {
         mergeGlobalMethods('scannerFunctions');
         initializeAppUpdates(this);
 
+        this._parcelLoadingTimer = setTimeout(() => {
+            this._parcelLoadingTimer = null;
+            if (!this._parcelLoadingResolved) this.isLoadingParcels = true;
+        }, 120);
+
         // تحميل المستخدم أولاً (متزامن)
         console.log('🚀 بدء التطبيق...');
         if (typeof this.loadCurrentUser === 'function') {

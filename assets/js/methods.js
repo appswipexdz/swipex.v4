@@ -37,6 +37,15 @@ const SWIPE = {
 
 const appMethods = {
   // ========== UI & Toasts ==========
+  finishParcelLoading() {
+    this._parcelLoadingResolved = true;
+    this.isLoadingParcels = false;
+    if (this._parcelLoadingTimer) {
+      clearTimeout(this._parcelLoadingTimer);
+      this._parcelLoadingTimer = null;
+    }
+  },
+
   showToast(message, type = 'info', duration = 3000) {
     const id = Date.now();
     this.toasts.push({ id, message, type });
@@ -285,6 +294,7 @@ const appMethods = {
           .catch((e) => {
             console.error("❌ فشل المزامنة الخلفية:", e);
             if (!this.initialSyncProgress) this.syncStatus = "error";
+            this.finishParcelLoading();
           });
       } else if (this._backgroundSyncAttempts < 5 && !document.hidden) {
         // المصادقة/الاتصال قد لا يزالان قيد التحضير: أعد المحاولة بفترات قصيرة
@@ -293,6 +303,7 @@ const appMethods = {
       } else {
         this._backgroundSyncAttempts = 0;
         firestoreSync._initialLoadDone = true;
+        this.finishParcelLoading();
       }
     }, 0);
   },
@@ -1280,6 +1291,7 @@ const appMethods = {
         this.parcels = (data.parcels || []).map((parcel) =>
           this.normalizeParcelRecord(parcel),
         );
+        if (this.parcels.length > 0) this.finishParcelLoading();
         // ترحيل لمرة واحدة: تحويل الترتيب المحلي الحالي إلى قيم sortOrder صريحة
         // تُدفَع للسحابة عند أول حفظ، لتصبح الأساس الذي تعتمد عليه بقية الأجهزة
         if (localStorage.getItem('swipex_sortorder_migration_v1_done') !== 'true') {
@@ -1552,6 +1564,7 @@ const appMethods = {
           ]);
 
           loaded = this.applyCloudData(cloud, cloudMetadata, localDataCache);
+          if (this.parcels.length > 0) this.finishParcelLoading();
 
           // الهجرة: نسخ state الحالية (دمج محلي+سحابي) إلى V2 (تتخطّى إعادة التحميل داخلياً لتجنب التكرار)
           await this.migrateToV2Structure({ skipReload: true });
@@ -1575,6 +1588,7 @@ const appMethods = {
               }
             });
             this.initialSyncProgress = { loaded: this.parcels.length };
+            if (this.parcels.length > 0) this.finishParcelLoading();
           };
 
           const onArchivePage = (items) => {
@@ -1649,6 +1663,7 @@ const appMethods = {
         this.initialSyncProgress = null;
         this.syncStatus = loaded ? "synced" : "idle";
         firestoreSync._initialLoadDone = true;
+        this.finishParcelLoading();
       } catch (e) {
         this.initialSyncProgress = null;
         if (e.message === "CLOUD_TIMEOUT") {
@@ -1662,6 +1677,7 @@ const appMethods = {
         }
         // السماح بالحفظ حتى لو فشل التحميل الأولي
         firestoreSync._initialLoadDone = true;
+        this.finishParcelLoading();
       }
     }
   },

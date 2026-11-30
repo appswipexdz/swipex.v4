@@ -97,6 +97,105 @@ body.dark-mode::after {
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
 }
 
+.parcel-skeleton-card {
+    min-height: 150px;
+    padding: 1rem;
+    overflow: hidden;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-right: 4px solid rgba(148, 163, 184, 0.4);
+    border-radius: 1rem;
+    background: rgba(255, 255, 255, 0.68);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+    filter: blur(0.2px);
+}
+
+.dark-mode .parcel-skeleton-card {
+    border-color: rgba(148, 163, 184, 0.12);
+    border-right-color: rgba(148, 163, 184, 0.3);
+    background: rgba(30, 41, 59, 0.68);
+}
+
+.parcel-skeleton-row,
+.parcel-skeleton-footer {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.parcel-skeleton-row {
+    margin-bottom: 1rem;
+}
+
+.parcel-skeleton-body {
+    display: grid;
+    gap: 0.6rem;
+    padding-inline-start: 2rem;
+}
+
+.parcel-skeleton-footer {
+    justify-content: space-between;
+    margin-top: 1rem;
+    padding-inline-start: 2rem;
+}
+
+.parcel-skeleton-block {
+    display: block;
+    height: 0.7rem;
+    border-radius: 999px;
+    background: linear-gradient(100deg, rgba(148, 163, 184, 0.16) 25%, rgba(148, 163, 184, 0.34) 45%, rgba(148, 163, 184, 0.16) 65%);
+    background-size: 220% 100%;
+    animation: parcel-skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.parcel-skeleton-type {
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.5rem;
+}
+
+.parcel-skeleton-tracking {
+    width: 5rem;
+    height: 1.25rem;
+}
+
+.parcel-skeleton-location {
+    width: 4rem;
+}
+
+.parcel-skeleton-name {
+    width: 62%;
+    height: 0.9rem;
+}
+
+.parcel-skeleton-detail {
+    width: 88%;
+}
+
+.parcel-skeleton-detail-short {
+    width: 54%;
+}
+
+.parcel-skeleton-status {
+    width: 5rem;
+}
+
+.parcel-skeleton-action {
+    width: 2rem;
+    height: 2rem;
+}
+
+@keyframes parcel-skeleton-shimmer {
+    to {
+        background-position: -220% 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .parcel-skeleton-block {
+        animation: none;
+    }
+}
+
 .glass-input {
     background: rgba(255, 255, 255, 0.5);
     border: 1px solid rgba(0,0,0,0.1);

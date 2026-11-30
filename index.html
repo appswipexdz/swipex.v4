@@ -353,7 +353,7 @@
                 </div>
 
                 <main class="p-3 sm:p-4 relative min-h-[50vh]">
-                    <div v-if="filteredParcels.length === 0"
+                    <div v-if="filteredParcels.length === 0 && !isLoadingParcels"
                         class="text-center py-20 text-gray-500 dark:text-gray-400 flex flex-col items-center">
                         <div
                             class="w-20 h-20 rounded-full bg-gray-200 dark:bg-gray-800 flex items-center justify-center mb-4">
@@ -369,7 +369,29 @@
                         </button>
                     </div>
 
-                    <div id="sortable-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 pb-10">
+                    <div v-if="isLoadingParcels"
+                        class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 pb-10"
+                        role="status" :aria-label="t('common.loading')" aria-busy="true">
+                        <div v-for="index in 4" :key="index" class="parcel-skeleton-card" aria-hidden="true">
+                            <div class="parcel-skeleton-row">
+                                <span class="parcel-skeleton-block parcel-skeleton-type"></span>
+                                <span class="parcel-skeleton-block parcel-skeleton-tracking"></span>
+                                <span class="parcel-skeleton-block parcel-skeleton-location"></span>
+                            </div>
+                            <div class="parcel-skeleton-body">
+                                <span class="parcel-skeleton-block parcel-skeleton-name"></span>
+                                <span class="parcel-skeleton-block parcel-skeleton-detail"></span>
+                                <span class="parcel-skeleton-block parcel-skeleton-detail parcel-skeleton-detail-short"></span>
+                            </div>
+                            <div class="parcel-skeleton-footer">
+                                <span class="parcel-skeleton-block parcel-skeleton-status"></span>
+                                <span class="parcel-skeleton-block parcel-skeleton-action"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="sortable-list" v-show="!isLoadingParcels"
+                        class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 pb-10">
                         <div v-for="parcel in filteredParcels" :key="parcel.id" :id="'parcel-card-' + parcel.id"
                             class="relative group select-none">
                             <button v-if="settings.showDuplicates && parcel.duplicateCount > 1"

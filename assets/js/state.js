@@ -27,6 +27,9 @@ const appState = {
     selectionPressTimer: null,
     selectionPressParcelId: null,
     selectionLongPressTriggered: false,
+    isLoadingParcels: false,
+    _parcelLoadingResolved: false,
+    _parcelLoadingTimer: null,
     // ضغط زر السحب في البطاقة: يميّز ضغطة التوسيع السريعة عن السحب المستمر
     _dragHandleSuppressClick: false,
     _dragHandleMoved: false,

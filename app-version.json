@@ -1,39 +1,15 @@
 {
-  "version": "4.6.32",
-  "releasedAt": "2026-11-28",
+  "version": "4.6.33",
+  "releasedAt": "2026-11-30",
   "notes": {
     "ar": [
-      "تجاوز قراءات Firestore المتكررة التي عطّلت حفظ الإعدادات.",
-      "تقليل قراءات Firestore عند حفظ الإعدادات.",
-      "إصلاح بقاء مؤشر المزامنة عالقاً.",
-      "تسريع مزامنة الإعدادات بين الأجهزة.",
-      "تحسين إدارة أرقام الهواتف المفضلة بإضافة الاسم والبلدية.",
-      "تبسيط نظام المهام وإزالة حقول الوصف والأولوية.",
-      "تحويل عناوين المهام إلى قائمة عناوين محفوظة قابلة للإضافة والحذف.",
-      "تحديث الواجهة وإضافة تخصيص ألوان البطاقات.",
-      "تحديث ذاكرة التخزين المؤقت لضمان تطبيق التحديثات."
+      "إضافة بطاقات تحميل مؤقتة أثناء جلب البيانات."
     ],
     "en": [
-      "Removed repeated Firestore reads that blocked settings saves.",
-      "Reduced Firestore reads when saving settings.",
-      "Fixed the sync indicator getting stuck.",
-      "Improved settings sync speed across devices.",
-      "Enhanced favorite phone management with name and municipality fields.",
-      "Simplified task management by removing description and priority fields.",
-      "Replaced task titles with a saved, editable address list.",
-      "Updated the UI and added card color customization.",
-      "Updated the cache to ensure changes are properly applied."
+      "Added placeholder cards while data loads."
     ],
     "fr": [
-      "Suppression des lectures Firestore répétées qui bloquaient l’enregistrement.",
-      "Réduction des lectures Firestore lors de l’enregistrement des paramètres.",
-      "Correction de l’indicateur de synchronisation bloqué.",
-      "Accélération de la synchronisation des paramètres entre appareils.",
-      "Amélioration des numéros favoris avec les champs nom et commune.",
-      "Simplification des tâches avec suppression des champs description et priorité.",
-      "Remplacement des titres des tâches par une liste d'adresses enregistrées et modifiables.",
-      "Mise à jour de l'interface et ajout de la personnalisation des couleurs des cartes.",
-      "Mise à jour du cache pour garantir l'application des modifications."
+      "Ajout de cartes temporaires pendant le chargement des données."
     ]
   }
 }
