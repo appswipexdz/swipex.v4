@@ -1,15 +1,15 @@
 {
-  "version": "4.6.33",
-  "releasedAt": "2026-11-30",
+  "version": "4.6.34",
+  "releasedAt": "2026-12-06",
   "notes": {
     "ar": [
-      "إضافة بطاقات تحميل مؤقتة أثناء جلب البيانات."
+      "تصحيح إغلاق النوافذ وفتح ياليدين وحفظ الموقع."
     ],
     "en": [
-      "Added placeholder cards while data loads."
+      "Fixed window closing, Yalidine opening, and location saving."
     ],
     "fr": [
-      "Ajout de cartes temporaires pendant le chargement des données."
+      "Correction de la fermeture, de Yalidine et de l’enregistrement du lieu."
     ]
   }
 }

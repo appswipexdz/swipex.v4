@@ -1309,7 +1309,7 @@
         <!-- Customer History Modal -->
         <div v-if="showCustomerHistory"
             class="fixed inset-0 z-[120] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm"
-            @click="showCustomerHistory = false">
+            @click="closeCustomerHistory">
             <div class="modal-glass rounded-t-2xl sm:rounded-2xl w-full max-w-md max-h-[85vh] overflow-hidden"
                 @click.stop>
                 <div class="p-4 bg-gradient-to-r from-red-600 to-rose-600 text-white sticky top-0 z-10">
@@ -1318,7 +1318,7 @@
                             <i class="fas fa-user-clock"></i>
                             {{ t('customer_history.title') }}
                         </h2>
-                        <button @click="showCustomerHistory = false"
+                        <button @click="closeCustomerHistory"
                             class="text-white hover:bg-white/20 rounded-full w-8 h-8 flex items-center justify-center transition">
                             <i class="fas fa-times"></i>
                         </button>
@@ -2008,14 +2008,14 @@
         <!-- Tag Picker Modal -->
         <div v-if="showTagPicker"
             class="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-            @click="showTagPicker = false">
+            @click="closeTagPicker">
             <div class="modal-glass rounded-2xl w-full max-w-xs p-6" @click.stop>
                 <div class="flex items-center justify-between mb-4">
                     <h3 class="text-lg font-bold text-gray-800 dark:text-white flex items-center gap-2">
                         <span class="text-purple-500 font-bold text-xl">@</span>
                         {{ t('tagpicker.title') }}
                     </h3>
-                    <button @click="showTagPicker = false" class="text-gray-400 hover:text-gray-600">
+                    <button @click="closeTagPicker" class="text-gray-400 hover:text-gray-600">
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
@@ -2069,7 +2069,7 @@
                     </div>
                 </div>
 
-                <button @click="showTagPicker = false"
+                <button @click="closeTagPicker"
                     class="w-full mt-4 px-4 py-3 rounded-xl text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-bold transition">
                     {{ t('common.cancel') }}
                 </button>

@@ -848,8 +848,23 @@ const appMethods = {
         );
       });
 
+    let position;
     try {
-      const position = await getPosition();
+      position = await getPosition();
+    } catch (error) {
+      let message = this.t("msg.location_fetch_failed");
+      if (error && error.code === 1) {
+        message = this.t("msg.location_permission_denied");
+      } else if (error && error.code === 2) {
+        message = this.t("msg.location_gps_failed");
+      } else if (error && error.code === 3) {
+        message = this.t("msg.location_timeout");
+      }
+      this.showToast(message, "error", 5000);
+      return;
+    }
+
+    try {
       const { latitude, longitude } = position.coords;
       parcel.location = this.normalizeLocation({
         lat: latitude,
@@ -863,15 +878,8 @@ const appMethods = {
       this.saveData();
       this.showToast(this.t("msg.location_saved_current"), "success");
     } catch (error) {
-      let message = this.t("msg.location_fetch_failed");
-      if (error && error.code === 1) {
-        message = this.t("msg.location_permission_denied");
-      } else if (error && error.code === 2) {
-        message = this.t("msg.location_gps_failed");
-      } else if (error && error.code === 3) {
-        message = this.t("msg.location_timeout");
-      }
-      this.showToast(message, "error", 5000);
+      console.error("فشل حفظ الموقع:", error);
+      this.showToast(this.t("msg.save_failed"), "error");
     }
   },
 
@@ -952,15 +960,9 @@ const appMethods = {
         );
       });
 
+    let position;
     try {
-      const position = await getPosition();
-      const { latitude, longitude } = position.coords;
-      this.locationPickerLat = Number(latitude.toFixed(6));
-      this.locationPickerLng = Number(longitude.toFixed(6));
-      if (this.locationPickerMap) {
-        this.locationPickerMap.setView([latitude, longitude], this.locationPickerMap.getZoom() || 14);
-      }
-      this.showToast(this.t('msg.location_moved'), 'success');
+      position = await getPosition();
     } catch (error) {
       let message = this.t('msg.location_fetch_failed');
       if (error && error.code === 1) {
@@ -971,6 +973,20 @@ const appMethods = {
         message = this.t('msg.location_timeout');
       }
       this.showToast(message, 'error', 5000);
+      return;
+    }
+
+    try {
+      const { latitude, longitude } = position.coords;
+      this.locationPickerLat = Number(latitude.toFixed(6));
+      this.locationPickerLng = Number(longitude.toFixed(6));
+      if (this.locationPickerMap) {
+        this.locationPickerMap.setView([latitude, longitude], this.locationPickerMap.getZoom() || 14);
+      }
+      this.showToast(this.t('msg.location_moved'), 'success');
+    } catch (error) {
+      console.error("فشل نقل خريطة الموقع:", error);
+      this.showToast(this.t('msg.location_invalid'), 'error');
     }
   },
 
@@ -2599,8 +2615,15 @@ const appMethods = {
     }
 
     this.showToast(this.t('msg.tag_notes_copied'), 'success');
-    this.showCustomerHistory = false;
+    this.closeCustomerHistory();
     return true;
+  },
+
+  closeCustomerHistory() {
+    this.showCustomerHistory = false;
+    this.customerHistoryParcel = null;
+    this.customerHistoryData = [];
+    this.customerHistoryPhoneSuggestions = [];
   },
 
   // ========== History ==========
@@ -4041,10 +4064,11 @@ const appMethods = {
     if (dashIndex > 0) {
       realTracking = realTracking.slice(0, dashIndex).toLowerCase() + realTracking.slice(dashIndex);
     }
-    window.open(
-      `https://yalidine.app/app/livraison/livrer_un_colis.php?tracking=${realTracking}`,
-      "_blank",
-    );
+    const url = `https://yalidine.app/app/livraison/livrer_un_colis.php?tracking=${realTracking}`;
+    const popup = window.open(url, "_blank");
+    if (!popup) {
+      window.location.href = url;
+    }
   },
 
   // ========== Multi-Piece Modal (الطرود متعددة القطع) ==========
@@ -5070,14 +5094,19 @@ const appMethods = {
       this.markParcelDirty(parcel);
       this.saveData();
       this.resumeSmartTagSorting();
-      this.showTagPicker = false;
-      this.tagPickerParcelId = null;
+      this.closeTagPicker();
       this.scrollParcelIntoViewAfterUpdate(parcel.id);
       return;
     }
 
+    this.closeTagPicker();
+  },
+
+  closeTagPicker() {
     this.showTagPicker = false;
+    this.showQuickTagForm = false;
     this.tagPickerParcelId = null;
+    this.resumeSmartTagSorting();
   },
 
   removeParcelTag(parcelId) {
