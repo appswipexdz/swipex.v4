@@ -4504,8 +4504,6 @@ const appMethods = {
       Notification.requestPermission();
     }
 
-    // إرسال التذكيرات المجدولة للـ Service Worker
-    this.syncRemindersToSW();
   },
 
   loadNotificationsData() {
@@ -4541,17 +4539,15 @@ const appMethods = {
       now.getHours().toString().padStart(2, "0") +
       ":" +
       now.getMinutes().toString().padStart(2, "0");
+    const taskReminderParcelIds = this.getTaskReminderParcelIds();
 
     this.parcels.forEach((parcel) => {
       // التذكيرات التي أنشأها زر الساعة أصبحت مهام، فالمهمة هي التي تُطلق الإشعار
-      const ownedByTask = this.tasks.some(
-        (t) => t.parcelId === parcel.id && (t.dueTime || t.reminderTime),
-      );
       if (
         parcel.reminderTime &&
         parcel.reminderTime === currentTime &&
         !parcel.reminderTriggered &&
-        !ownedByTask
+        !taskReminderParcelIds.has(parcel.id)
       ) {
         const message = parcel.notes || this.t("notifications.default_reminder");
         const fullMessage = `${parcel.receiver || ""}\n${message}`;
@@ -4600,8 +4596,58 @@ const appMethods = {
       }
     });
 
-    // إعادة مزامنة التذكيرات المتبقية مع SW
-    this.syncRemindersToSW();
+  },
+
+  getTaskReminderParcelIds() {
+    const parcelIds = new Set();
+    (this.tasks || []).forEach((task) => {
+      if (task.parcelId != null && (task.dueTime || task.reminderTime)) {
+        parcelIds.add(task.parcelId);
+      }
+    });
+    return parcelIds;
+  },
+
+  buildReminderSchedule() {
+    const taskReminderParcelIds = this.getTaskReminderParcelIds();
+    const reminders = [];
+    (this.parcels || []).forEach((parcel) => {
+      if (
+        parcel.reminderTime &&
+        !parcel.reminderTriggered &&
+        !taskReminderParcelIds.has(parcel.id)
+      ) {
+        reminders.push({
+          type: "parcel",
+          id: parcel.id,
+          tracking: parcel.tracking,
+          receiver: parcel.receiver,
+          notes: parcel.notes,
+          time: parcel.reminderTime,
+        });
+      }
+    });
+    (this.tasks || []).forEach((task) => {
+      const reminderTime = task.dueTime || task.reminderTime;
+      if (task.status !== "deleted" && reminderTime && !task.triggered) {
+        reminders.push({
+          type: "task",
+          id: task.id,
+          description: task.title || this.t("notifications.task_fallback"),
+          time: reminderTime,
+        });
+      }
+    });
+    return reminders;
+  },
+
+  scheduleReminderSync() {
+    if (!("serviceWorker" in navigator)) return;
+    if (this._reminderSyncTimer) clearTimeout(this._reminderSyncTimer);
+    this._reminderSyncTimer = setTimeout(() => {
+      this._reminderSyncTimer = null;
+      this.syncRemindersToSW(this.reminderSchedule);
+    }, 200);
   },
 
   sendPushNotification(title, body, tracking = "") {
@@ -4620,38 +4666,16 @@ const appMethods = {
     }
   },
 
-  syncRemindersToSW() {
+  syncRemindersToSW(reminders) {
     if (!("serviceWorker" in navigator)) return;
-    const reminders = [];
-    this.parcels.forEach((p) => {
-      const ownedByTask = this.tasks.some(
-        (t) => t.parcelId === p.id && (t.dueTime || t.reminderTime),
-      );
-      if (p.reminderTime && !p.reminderTriggered && !ownedByTask) {
-        reminders.push({
-          type: "parcel",
-          id: p.id,
-          tracking: p.tracking,
-          receiver: p.receiver,
-          notes: p.notes,
-          time: p.reminderTime,
-        });
-      }
-    });
-    this.tasks.forEach((t) => {
-      const reminderTime = t.dueTime || t.reminderTime;
-      if (t.status !== "deleted" && reminderTime && !t.triggered) {
-        reminders.push({
-          type: "task",
-          id: t.id,
-          description: t.title || this.t("notifications.task_fallback"),
-          time: reminderTime,
-        });
-      }
-    });
+    const schedule = Array.isArray(reminders) ? reminders : this.buildReminderSchedule();
+    const signature = JSON.stringify(schedule);
+    if (signature === this._reminderSyncSignature) return;
+    this._reminderSyncSignature = signature;
+
     navigator.serviceWorker.ready.then((reg) => {
       if (reg.active) {
-        reg.active.postMessage({ type: "SYNC_REMINDERS", reminders });
+        reg.active.postMessage({ type: "SYNC_REMINDERS", reminders: schedule });
       }
     });
   },

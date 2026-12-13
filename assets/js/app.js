@@ -289,6 +289,9 @@ const appOptions = {
         filteredParcels() {
             return (typeof window.appMethods !== 'undefined' && window.appMethods.filteredParcels) ? window.appMethods.filteredParcels.call(this) : [];
         },
+        reminderSchedule() {
+            return this.buildReminderSchedule();
+        },
         totalCash() {
             return (typeof window.appMethods !== 'undefined' && window.appMethods.totalCash) ? window.appMethods.totalCash.call(this) : 0;
         },
@@ -478,6 +481,12 @@ const appOptions = {
             this.$nextTick(() => {
                 this.initSortable();
             });
+        },
+        reminderSchedule: {
+            handler() {
+                this.scheduleReminderSync();
+            },
+            immediate: true,
         },
         // i18n: عند تغيّر اللغة (محلياً أو عبر المزامنة السحابية) يُعاد تطبيق الاتجاه
         'settings.language'() {

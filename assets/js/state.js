@@ -166,6 +166,8 @@ showYalidineMenu: false,
     reminderPickerParcelId: null,
     reminderTime: { hour: '12', minute: '00' },
     notificationCheckInterval: null,
+    _reminderSyncTimer: null,
+    _reminderSyncSignature: null,
     showNotificationHistory: false,
     toasts: [], // نظام الإشعارات المؤقتة
     statusList: [
