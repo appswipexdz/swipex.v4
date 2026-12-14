@@ -1,15 +1,15 @@
 {
-  "version": "4.6.36",
+  "version": "4.6.37",
   "releasedAt": "2026-12-14",
   "notes": {
     "ar": [
-      "تسريع حفظ وعرض بيانات الأرشيف."
+      "تحميل الأرشيف على دفعات وحفظه محلياً بأمان."
     ],
     "en": [
-      "Improved archive storage and rendering performance."
+      "Load archive records in pages and safely queue offline archiving."
     ],
     "fr": [
-      "Optimisation du stockage et de l’affichage des archives."
+      "Chargement paginé et archivage hors ligne sécurisé."
     ]
   }
 }

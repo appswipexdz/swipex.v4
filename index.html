@@ -502,13 +502,10 @@
                                                     class="w-7 h-7 flex items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-200 dark:hover:bg-emerald-800/50 transition">
                                                     <i class="fas fa-map-marker-alt text-xs"></i>
                                                 </div>
-                                                <div v-if="getCustomerHistoryCount(parcel) > 0"
+                                                <div v-if="parcel.phone || parcel.phone2"
                                                     @click.stop="openCustomerHistory(parcel)"
                                                     class="w-7 h-7 flex items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 hover:bg-blue-200 dark:hover:bg-blue-800/50 transition relative">
                                                     <i class="fas fa-book text-xs"></i>
-                                                    <span
-                                                        class="absolute -top-1 -right-1 w-4 h-4 bg-blue-500 rounded-full text-[9px] text-white font-bold flex items-center justify-center">{{
-                                                        getCustomerHistoryCount(parcel) }}</span>
                                                 </div>
                                                 <div v-if="parcel.openingAllowed === true"
                                                     class="w-7 h-7 flex items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400"
@@ -1345,7 +1342,12 @@
                 </div>
 
                 <div class="p-4 overflow-y-auto max-h-[65vh]">
-                    <div v-if="customerHistoryData.length === 0"
+                    <div v-if="customerHistoryLoading"
+                        class="text-center py-8 text-gray-500 dark:text-gray-400">
+                        <div class="spinner mx-auto mb-3"></div>
+                        <p>{{ t('customer_history.loading') }}</p>
+                    </div>
+                    <div v-else-if="customerHistoryData.length === 0"
                         class="text-center py-8 text-gray-500 dark:text-gray-400">
                         <i class="fas fa-inbox text-4xl mb-3 block opacity-40"></i>
                         <p>{{ t('customer_history.empty') }}</p>

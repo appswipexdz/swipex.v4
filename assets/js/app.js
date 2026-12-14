@@ -308,40 +308,15 @@ const appOptions = {
             return (typeof window.appMethods !== 'undefined' && window.appMethods.editMunicipalitySuggestions) ? window.appMethods.editMunicipalitySuggestions.call(this) : [];
         },
         archiveList() {
-            return Object.entries(this.archive || {}).map(([tracking, data]) => {
-                const events = Array.isArray(data)
-                    ? data
-                    : (data && Array.isArray(data.events) ? data.events : (data ? [data] : []));
-                let latest = data && !Array.isArray(data) ? data.latest : null;
-                if (!latest) {
-                    latest = events.reduce((current, event) => {
-                        if (!current) return event;
-                        return new Date(event && event.lastUpdate || 0) > new Date(current.lastUpdate || 0)
-                            ? event
-                            : current;
-                    }, null);
-                }
-                if (!latest && events.length === 0) return null;
-                return { tracking, events, ...(latest || {}) };
-            }).filter(Boolean)
+            return (this.archivePageItems || []).slice()
                 .sort((a, b) => new Date(b.lastUpdate || 0) - new Date(a.lastUpdate || 0));
         },
         archiveFilterContext() {
             let list = this.archiveList;
-            const q = String(this.archiveSearch || '').trim().toLowerCase();
+            const q = String(this.archiveSearch || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
             if (q) {
-                return list.filter(item => {
-                    const subTrackings = Array.isArray(item.subTrackings) ? item.subTrackings : [];
-                    const subText = subTrackings.map(s => (s.tracking || '') + ' ' + (s.pin || '')).join(' ').toLowerCase();
-                    return (item.tracking || '').toLowerCase().includes(q) ||
-                        (item.receiver || '').toLowerCase().includes(q) ||
-                        (item.phone || '').includes(q) ||
-                        (item.phone2 || '').includes(q) ||
-                        (item.notes || '').toLowerCase().includes(q) ||
-                        (item.tag || '').toLowerCase().includes(q) ||
-                        (item.municipality || '').toLowerCase().includes(q) ||
-                        subText.includes(q) ||
-                        ((typeof window.appMethods !== 'undefined' && window.appMethods.getLocationSearchText) ? window.appMethods.getLocationSearchText.call(this, item) : '').includes(q);
+                list = list.filter(item => {
+                    return Array.isArray(item.searchPrefixes) && item.searchPrefixes.includes(q);
                 });
             }
             if (this.archiveMunicipalityFilter) {
@@ -354,38 +329,31 @@ const appOptions = {
         },
         filteredArchive() {
             let list = this.archiveFilterContext;
-            if (!String(this.archiveSearch || '').trim() && this.archiveStatusFilter) {
+            if (this.archiveStatusFilter) {
                 list = list.filter(item => item.status === this.archiveStatusFilter);
             }
             return list;
         },
         archiveMunicipalityOptions() {
-            const set = new Set();
-            this.archiveList.forEach((item) => {
-                if (item.municipality) set.add(item.municipality);
-            });
-            return Array.from(set).sort((a, b) => a.localeCompare(b, "ar"));
+            const indexed = this.archiveIndexMeta && this.archiveIndexMeta.municipalities;
+            if (Array.isArray(indexed) && indexed.length) return indexed;
+            return Array.from(new Set(this.archiveList.map((item) => item.municipality).filter(Boolean)))
+                .sort((a, b) => a.localeCompare(b, "ar"));
         },
         archiveTagOptions() {
-            const set = new Set();
-            this.archiveList.forEach((item) => {
-                if ((!this.archiveMunicipalityFilter || item.municipality === this.archiveMunicipalityFilter) && item.tag) {
-                    set.add(item.tag);
-                }
-            });
-            return Array.from(set).sort((a, b) => a.localeCompare(b, "ar"));
+            const indexed = this.archiveIndexMeta && this.archiveIndexMeta.tags;
+            if (Array.isArray(indexed) && indexed.length) return indexed;
+            return Array.from(new Set(this.archiveList
+                .filter((item) => !this.archiveMunicipalityFilter || item.municipality === this.archiveMunicipalityFilter)
+                .map((item) => item.tag)
+                .filter(Boolean))).sort((a, b) => a.localeCompare(b, "ar"));
         },
         archiveStatusOptions() {
             const counts = new Map();
             this.archiveFilterContext.forEach((item) => {
                 counts.set(item.status, (counts.get(item.status) || 0) + 1);
             });
-            return this.allStatuses
-                .map((status) => ({ ...status, count: counts.get(status.name) || 0 }))
-                .filter((status) => status.count > 0);
-        },
-        _archivePhoneMap() {
-            return this._buildArchivePhoneMap();
+            return this.allStatuses.map((status) => ({ ...status, count: counts.get(status.name) || 0 }));
         },
         unreadNotificationsCount() {
             return this.notifications.filter(n => !n.read).length;
@@ -518,6 +486,12 @@ const appOptions = {
                 this.archiveStatusFilter = '';
             }
             this.archiveVisibleCount = 30;
+        },
+        archiveSearch() {
+            this.archiveVisibleCount = 30;
+            if (this.appPage !== 'archive') return;
+            clearTimeout(this._archiveSearchTimer);
+            this._archiveSearchTimer = setTimeout(() => this.loadArchivePage(true), 250);
         }
     },
     
@@ -631,6 +605,7 @@ const appOptions = {
         if (this.__currentPageFile === 'archive.html' && initialArchiveSearch.has('search')) {
             this.archiveSearch = initialArchiveSearch.get('search') || '';
         }
+        if (this.__currentPageFile === 'archive.html') this.loadArchivePage(true);
 
         document.addEventListener('click', (e) => {
             const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
@@ -1045,6 +1020,7 @@ const appOptions = {
                     this.$.renderCache = [];
                     window.scrollTo(0, 0);
                     this.$.update();
+                    if (file === 'archive.html') this.loadArchivePage(true);
 
                     if (hash) {
                         window.location.hash = hash;

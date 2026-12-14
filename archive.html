@@ -82,7 +82,7 @@
                     <span class="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400">
                         <i class="fas fa-search"></i>
                     </span>
-                    <input v-model="archiveSearch" @input="archiveVisibleCount = 30" type="text"
+                    <input v-model="archiveSearch" @input="archiveVisibleCount = 30" type="search"
                         :placeholder="t('archive.search_placeholder')"
                         class="w-full pr-10 pl-10 py-3 rounded-xl bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500/50 transition-all border border-gray-200 dark:border-gray-700 shadow-sm" />
                     <button v-if="archiveSearch" @click.stop="archiveSearch = ''; archiveVisibleCount = 30"
@@ -159,10 +159,6 @@
                     ]">
                     <span class="w-2 h-2 rounded-full" :class="status.dot"></span>
                     <span>{{ statusLabel(status.name) }}</span>
-                    <span :class="archiveStatusFilter === status.name ? 'bg-white/25' : 'bg-gray-200 dark:bg-gray-700'"
-                        class="px-1.5 py-0.5 rounded-lg text-[10px] font-bold min-w-[20px] text-center">
-                        {{ status.count }}
-                    </span>
                 </button>
             </div>
 
@@ -171,18 +167,44 @@
                 <div class="flex items-center justify-between text-sm">
                     <span class="text-gray-600 dark:text-gray-400">
                         <i class="fas fa-archive text-purple-500 ml-1"></i>
-                        {{ t('archive.showing', { shown: Math.min(archiveVisibleCount, filteredArchive.length), total: filteredArchive.length }) }}
+                        {{ t('archive.loaded_page', { count: filteredArchive.length }) }}
                     </span>
-                    <span class="text-xs text-gray-400">{{ t('archive.total_label', { count: archiveList.length }) }}</span>
+                    <span class="text-xs text-gray-400">{{ archiveLoading ? t('archive.loading') : '' }}</span>
                 </div>
             </div>
 
             <!-- Archive List -->
             <div class="p-3 space-y-3 pb-24">
-                <div v-if="filteredArchive.length === 0" class="text-center py-16 text-gray-500 dark:text-gray-400">
+                <div v-if="archiveError && archivePageItems.length > 0"
+                    class="text-center py-4 text-amber-700 dark:text-amber-300">
+                    <p class="font-bold text-sm">{{ archiveError }}</p>
+                    <button @click="loadArchivePage(true)"
+                        class="mt-2 px-4 py-2 rounded-xl bg-purple-600 text-white font-bold">
+                        {{ t('archive.retry') }}
+                    </button>
+                </div>
+                <div v-else-if="archiveError" class="text-center py-16 text-gray-500 dark:text-gray-400">
+                    <i class="fas fa-cloud-download-alt text-4xl mb-4 block opacity-50"></i>
+                    <p class="font-bold">{{ archiveError }}</p>
+                    <button @click="loadArchivePage(true)"
+                        class="mt-4 px-4 py-2 rounded-xl bg-purple-600 text-white font-bold">
+                        {{ t('archive.retry') }}
+                    </button>
+                </div>
+                <div v-else-if="archiveLoading && archivePageItems.length === 0"
+                    class="text-center py-16 text-gray-500 dark:text-gray-400">
+                    <div class="spinner mx-auto mb-4"></div>
+                    <p>{{ t('archive.loading') }}</p>
+                </div>
+                <div v-else-if="filteredArchive.length === 0 && archiveHasMore"
+                    class="text-center py-10 text-gray-500 dark:text-gray-400">
+                    <p class="font-bold">{{ t('archive.no_matches_page') }}</p>
+                </div>
+                <div v-else-if="filteredArchive.length === 0" class="text-center py-16 text-gray-500 dark:text-gray-400">
                     <i class="fas fa-archive text-5xl mb-4 block opacity-30"></i>
-                    <p class="font-bold">{{ t('archive.empty_title') }}</p>
-                    <p class="text-sm mt-1">
+                    <p class="font-bold">{{ archivePageItems.length || archiveSearch || archiveStatusFilter || archiveMunicipalityFilter || archiveTagFilter ? t('archive.no_results') : t('archive.empty_title') }}</p>
+                    <p v-if="!archivePageItems.length && !archiveSearch && !archiveStatusFilter && !archiveMunicipalityFilter && !archiveTagFilter"
+                        class="text-sm mt-1">
                         {{ t('archive.empty_hint') }}
                     </p>
                 </div>
@@ -306,10 +328,10 @@
                     </div>
                 </div>
 
-                <button v-if="archiveVisibleCount < filteredArchive.length" @click="archiveVisibleCount += 30"
+                <button v-if="archiveHasMore" @click="loadMoreArchive()"
                     class="w-full py-3 rounded-xl glass-panel text-purple-600 dark:text-purple-400 font-bold text-sm hover:bg-purple-50 dark:hover:bg-purple-900/20 transition flex items-center justify-center gap-2 border border-purple-200 dark:border-purple-800/50">
-                    <i class="fas fa-chevron-down"></i>
-                    {{ t('archive.show_more_count', { count: filteredArchive.length - archiveVisibleCount }) }}
+                    <i :class="archiveLoading ? 'fas fa-spinner fa-spin' : 'fas fa-chevron-down'"></i>
+                    {{ archiveLoading ? t('archive.loading') : t('archive.load_more') }}
                 </button>
             </div>
         </div>

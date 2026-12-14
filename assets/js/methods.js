@@ -5,6 +5,201 @@
 
 const LOCAL_DATA_KEY = "swipex_pro_v2";
 const LOCAL_ARCHIVE_KEY = "swipex_archive_v1";
+const ARCHIVE_OUTBOX_DB_NAME = "swipex-archive-outbox";
+const ARCHIVE_OUTBOX_STORE_NAME = "archiveEntries";
+let archiveOutboxDbPromise = null;
+let legacyArchiveFallback = null;
+let legacyArchiveOutboxMigrationPromise = null;
+
+function openArchiveOutboxDb() {
+  if (!("indexedDB" in window)) {
+    return Promise.reject(new Error("IndexedDB غير متاح لحفظ الأرشيف دون اتصال"));
+  }
+  if (archiveOutboxDbPromise) return archiveOutboxDbPromise;
+  archiveOutboxDbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(ARCHIVE_OUTBOX_DB_NAME, 2);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(ARCHIVE_OUTBOX_STORE_NAME)) {
+        const store = database.createObjectStore(ARCHIVE_OUTBOX_STORE_NAME, { keyPath: "tracking" });
+        store.createIndex("archiveOrder", ["archiveSortAt", "tracking"], { unique: false });
+        store.createIndex("phoneSearch", "phones", { unique: false, multiEntry: true });
+      } else {
+        const store = request.transaction.objectStore(ARCHIVE_OUTBOX_STORE_NAME);
+        if (!store.indexNames.contains("archiveOrder")) {
+          store.createIndex("archiveOrder", ["archiveSortAt", "tracking"], { unique: false });
+        }
+        if (!store.indexNames.contains("phoneSearch")) {
+          store.createIndex("phoneSearch", "phones", { unique: false, multiEntry: true });
+        }
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("تعذر فتح مخزن الأرشيف المحلي"));
+    request.onblocked = () => reject(new Error("مخزن الأرشيف المحلي مشغول في نافذة أخرى"));
+  }).catch((error) => {
+    archiveOutboxDbPromise = null;
+    throw error;
+  });
+  return archiveOutboxDbPromise;
+}
+
+function archiveOutboxEventId(tracking, event) {
+  if (event.eventId) return event.eventId;
+  const identity = tracking + "|" + JSON.stringify(event);
+  let hash = 2166136261;
+  for (let i = 0; i < identity.length; i += 1) {
+    hash ^= identity.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return "archive-" + (hash >>> 0).toString(36);
+}
+
+function mergeArchiveOutboxRecord(existing, incoming) {
+  const events = [
+    ...((existing && existing.entry && Array.isArray(existing.entry.events) && existing.entry.events.length)
+      ? existing.entry.events
+      : (existing && existing.entry && existing.entry.latest ? [existing.entry.latest] : [])),
+    ...((incoming && incoming.entry && Array.isArray(incoming.entry.events) && incoming.entry.events.length)
+      ? incoming.entry.events
+      : (incoming && incoming.entry && incoming.entry.latest ? [incoming.entry.latest] : [])),
+  ];
+  const unique = new Map();
+  events.forEach((event) => {
+    if (!event) return;
+    const id = event.eventId || archiveOutboxEventId(incoming.tracking, event);
+    unique.set(id, { ...event, eventId: id });
+  });
+  const sortedEvents = Array.from(unique.values()).sort((left, right) =>
+    new Date(right.lastUpdate || right.statusUpdatedAt || 0) -
+    new Date(left.lastUpdate || left.statusUpdatedAt || 0),
+  );
+  const latest = sortedEvents[0] || (incoming.entry && incoming.entry.latest) || null;
+  return {
+    tracking: incoming.tracking,
+    entry: { events: sortedEvents, latest },
+    phones: Array.from(new Set([latest && latest.phone, latest && latest.phone2].filter(Boolean).map(String))),
+    archiveSortAt: Number(
+      (latest && new Date(latest.lastUpdate || latest.statusUpdatedAt || 0).getTime()) ||
+      incoming.archiveSortAt ||
+      0,
+    ),
+    updatedAt: Date.now(),
+  };
+}
+
+function writeArchiveOutboxEntries(entries) {
+  return openArchiveOutboxDb().then(async (database) => {
+    for (let offset = 0; offset < entries.length; offset += 400) {
+      await new Promise((resolve, reject) => {
+        const transaction = database.transaction(ARCHIVE_OUTBOX_STORE_NAME, "readwrite");
+        const store = transaction.objectStore(ARCHIVE_OUTBOX_STORE_NAME);
+        entries.slice(offset, offset + 400).forEach((incoming) => {
+          const request = store.get(incoming.tracking);
+          request.onsuccess = () => {
+            store.put(mergeArchiveOutboxRecord(request.result, incoming));
+          };
+        });
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error || new Error("تعذر حفظ الأرشيف المحلي"));
+        transaction.onabort = () => reject(transaction.error || new Error("أُلغي حفظ الأرشيف المحلي"));
+      });
+    }
+  });
+}
+
+function readArchiveOutboxBatch(limit = 30) {
+  return openArchiveOutboxDb().then((database) => new Promise((resolve, reject) => {
+    const transaction = database.transaction(ARCHIVE_OUTBOX_STORE_NAME, "readonly");
+    const request = transaction.objectStore(ARCHIVE_OUTBOX_STORE_NAME).getAll(undefined, limit);
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error || new Error("تعذر قراءة الأرشيف المحلي المعلّق"));
+  }));
+}
+
+function readArchiveOutboxEntries(trackings) {
+  return openArchiveOutboxDb().then((database) => new Promise((resolve, reject) => {
+    const transaction = database.transaction(ARCHIVE_OUTBOX_STORE_NAME, "readonly");
+    const store = transaction.objectStore(ARCHIVE_OUTBOX_STORE_NAME);
+    const records = [];
+    trackings.forEach((tracking) => {
+      const request = store.get(tracking);
+      request.onsuccess = () => {
+        if (request.result) records.push(request.result);
+      };
+    });
+    transaction.oncomplete = () => resolve(records);
+    transaction.onerror = () => reject(transaction.error || new Error("تعذر قراءة الأرشيف المحلي"));
+  }));
+}
+
+function readArchiveOutboxByPhones(phones) {
+  return openArchiveOutboxDb().then((database) => new Promise((resolve, reject) => {
+    const transaction = database.transaction(ARCHIVE_OUTBOX_STORE_NAME, "readonly");
+    const index = transaction.objectStore(ARCHIVE_OUTBOX_STORE_NAME).index("phoneSearch");
+    const records = new Map();
+    Array.from(new Set((phones || []).filter(Boolean).map(String))).forEach((phone) => {
+      const request = index.getAll(phone);
+      request.onsuccess = () => request.result.forEach((record) => records.set(record.tracking, record));
+    });
+    transaction.oncomplete = () => resolve(Array.from(records.values()));
+    transaction.onerror = () => reject(transaction.error || new Error("تعذر البحث في الأرشيف المحلي"));
+  }));
+}
+
+function readArchiveOutboxPage(cursor, limit = 30) {
+  return openArchiveOutboxDb().then((database) => new Promise((resolve, reject) => {
+    const transaction = database.transaction(ARCHIVE_OUTBOX_STORE_NAME, "readonly");
+    const index = transaction.objectStore(ARCHIVE_OUTBOX_STORE_NAME).index("archiveOrder");
+    const range = cursor
+      ? IDBKeyRange.upperBound([cursor.archiveSortAt, cursor.tracking], true)
+      : null;
+    const request = index.openCursor(range, "prev");
+    const records = [];
+    let nextCursor = null;
+    let reachedLimit = false;
+    request.onsuccess = () => {
+      const item = request.result;
+      if (reachedLimit) {
+        resolve({ records, cursor: nextCursor, hasMore: !!item });
+        return;
+      }
+      if (!item) {
+        resolve({ records, cursor: nextCursor, hasMore: false });
+        return;
+      }
+      records.push(item.value);
+      nextCursor = { archiveSortAt: item.value.archiveSortAt || 0, tracking: item.value.tracking };
+      if (records.length >= limit) {
+        reachedLimit = true;
+        item.continue();
+        return;
+      }
+      item.continue();
+    };
+    request.onerror = () => reject(request.error || new Error("تعذر قراءة صفحة الأرشيف المحلي"));
+  }));
+}
+
+function deleteArchiveOutboxEntries(trackings) {
+  return openArchiveOutboxDb().then((database) => new Promise((resolve, reject) => {
+    const transaction = database.transaction(ARCHIVE_OUTBOX_STORE_NAME, "readwrite");
+    const store = transaction.objectStore(ARCHIVE_OUTBOX_STORE_NAME);
+    trackings.forEach((tracking) => store.delete(tracking));
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("تعذر حذف سجل الأرشيف المرفوع"));
+    transaction.onabort = () => reject(transaction.error || new Error("أُلغي حذف سجل الأرشيف المرفوع"));
+  }));
+}
+
+function countArchiveOutboxEntries() {
+  return openArchiveOutboxDb().then((database) => new Promise((resolve, reject) => {
+    const transaction = database.transaction(ARCHIVE_OUTBOX_STORE_NAME, "readonly");
+    const request = transaction.objectStore(ARCHIVE_OUTBOX_STORE_NAME).count();
+    request.onsuccess = () => resolve(request.result || 0);
+    request.onerror = () => reject(request.error || new Error("تعذر إحصاء الأرشيف المحلي"));
+  }));
+}
 
 // ============================================
 // محرّك سحب البطاقة (اتصال · ياليدين)
@@ -321,12 +516,6 @@ const appMethods = {
         });
         console.log("✓ تم تفعيل مستمع V2 للطرود الفردية");
       }
-      if (this.settings.archiveSyncEnabled !== false && !this._v2ArchiveUnsub) {
-        this._v2ArchiveUnsub = firestoreSync.listenToArchiveV2((id, data, type) => {
-          this._handleIncomingArchiveChange(id, data, type);
-        });
-        console.log("✓ تم تفعيل مستمع V2 للأرشيف الفردي");
-      }
     } catch (e) {
       console.error('initV2Listeners:', e);
     }
@@ -450,7 +639,10 @@ const appMethods = {
   getRawArchiveEvents(archiveEntry) {
     if (!archiveEntry) return [];
     if (Array.isArray(archiveEntry)) return archiveEntry.filter(Boolean);
-    if (Array.isArray(archiveEntry.events)) return archiveEntry.events.filter(Boolean);
+    if (Array.isArray(archiveEntry.events)) {
+      const events = archiveEntry.events.filter(Boolean);
+      return events.length ? events : (archiveEntry.latest ? [archiveEntry.latest] : []);
+    }
     return [archiveEntry];
   },
 
@@ -504,7 +696,10 @@ const appMethods = {
     if (Array.isArray(archiveEntry)) {
       events = archiveEntry.map((event) => this.normalizeArchiveEntry(event));
     } else if (archiveEntry.events && Array.isArray(archiveEntry.events)) {
-      events = archiveEntry.events.map((event) => this.normalizeArchiveEntry(event));
+      const source = archiveEntry.events.length
+        ? archiveEntry.events
+        : (archiveEntry.latest ? [archiveEntry.latest] : []);
+      events = source.map((event) => this.normalizeArchiveEntry(event));
     } else {
       events = [this.normalizeArchiveEntry(archiveEntry)];
     }
@@ -586,35 +781,6 @@ const appMethods = {
     this.debouncedSyncLocalStorage();
   },
 
-  // معالج التغييرات اللحظية لعنصر أرشيف فردي (V2)
-  _handleIncomingArchiveChange(id, data, type) {
-    if (!this.archive) this.archive = {};
-    if (type === 'removed') {
-      if (this.archive[id]) {
-        delete this.archive[id];
-        this._archiveLocalDirty = true;
-        this.debouncedSyncLocalStorage();
-      }
-      return;
-    }
-    if (data && data.deleted) {
-      if (this.archive[id]) {
-        delete this.archive[id];
-        this._archiveLocalDirty = true;
-        this.debouncedSyncLocalStorage();
-      }
-      return;
-    }
-    const localEntry = this.archive[id];
-    const incomingTs = data && data.updatedAt ? (typeof data.updatedAt.toMillis === 'function' ? data.updatedAt.toMillis() : new Date(data.updatedAt).getTime()) : 0;
-    const localTs = localEntry && localEntry.updatedAt ? new Date(localEntry.updatedAt).getTime() : 0;
-    if (incomingTs > localTs) {
-      this.archive[id] = { ...data, updatedAt: data.updatedAt && data.updatedAt.toMillis ? new Date(data.updatedAt.toMillis()).toISOString() : data.updatedAt };
-      this._archiveLocalDirty = true;
-      this.debouncedSyncLocalStorage();
-    }
-  },
-
   // تعقيم عميق لأي قيمة قبل الإرسال إلى Firestore:
   // يزيل undefined/NaN/Infinity/الدوال/الكائنات الدائرية التي يرفضها Firestore
   // (مثل multiPieceCode: undefined الناتجة من استيراد PDF) وتُسقط دفعة كاملة إذا بقي أي منها
@@ -679,6 +845,9 @@ const appMethods = {
         const safe = this._firestoreSafeDeep(c.raw);
         safe.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
         if (collection === 'parcels_v2') safe.deleted = false;
+        if (collection === 'archive_v2') {
+          Object.assign(safe, firestoreSync.getArchiveIndexFields(c.tracking, safe));
+        }
         return { tracking: c.tracking, data: safe };
       });
 
@@ -718,18 +887,25 @@ const appMethods = {
     return { done, failed, failedTrackings };
   },
 
-  async migrateToV2Structure({ skipReload = false } = {}) {
+  async migrateToV2Structure({ skipReload = false, legacyArchive = null } = {}) {
     if (localStorage.getItem('swipex_v2_migrated') === 'true') return;
     if (!firestoreSync.isAvailable()) return;
     try {
       const uid = firestoreSync.getUid();
 
       // تحقق: هل جهاز آخر بدأ العمل بـ V2 مسبقًا؟
-      const existingCheck = await window.db.collection('users').doc(uid).collection('parcels_v2').limit(1).get();
-      if (!existingCheck.empty) {
+      const root = window.db.collection('users').doc(uid);
+      const [existingParcels, existingArchive] = await Promise.all([
+        root.collection('parcels_v2').limit(1).get(),
+        root.collection('archive_v2').limit(1).get(),
+      ]);
+      if (!existingParcels.empty && !existingArchive.empty) {
         localStorage.setItem('swipex_v2_migrated', 'true');
         console.log('✓ تم تخطي الهجرة — بيانات V2 موجودة مسبقًا من جهاز آخر');
         return;
+      }
+      if (!legacyArchive && existingArchive.empty) {
+        legacyArchive = await firestoreSync.loadArchive();
       }
 
       // ضمان تحميل البيانات المدمجة (محلي + سحابي) قبل القراءة
@@ -738,13 +914,10 @@ const appMethods = {
         await this.loadFromCloud();
       }
 
-      // المصدر: this.parcels / this.archive الحاليتان في الذاكرة
-      // (وليس قراءة سحابية جديدة) — لأنهما تحويان أي بيانات محلية
-      // لم تصل للسحابة سابقًا (مثل الأرشيف الذي كان يفشل بسبب الحجم)
+      // المصدر: الطرود النشطة محلياً، والأرشيف القديم الممرر للترحيل فقط.
       const localParcels = this.parcels;
-      const localArchive = this.archive;
 
-      if (Array.isArray(localParcels) && localParcels.length) {
+      if (existingParcels.empty && Array.isArray(localParcels) && localParcels.length) {
         for (let i = 0; i < localParcels.length; i += 450) {
           const batch = window.db.batch();
           localParcels.slice(i, i + 450).forEach(p => {
@@ -757,15 +930,18 @@ const appMethods = {
         }
       }
 
-      if (localArchive && typeof localArchive === 'object') {
-        const entries = Object.entries(localArchive);
-        for (let i = 0; i < entries.length; i += 450) {
-          const batch = window.db.batch();
-          entries.slice(i, i + 450).forEach(([tracking, entry]) => {
-            const ref = window.db.collection('users').doc(uid).collection('archive_v2').doc(tracking);
-            batch.set(ref, { ...entry, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
-          });
-          await batch.commit();
+      if (legacyArchive && typeof legacyArchive === 'object') {
+        const entries = Object.entries(legacyArchive);
+        for (let i = 0; i < entries.length; i += 30) {
+          const chunk = entries.slice(i, i + 30);
+          const cloudItems = await firestoreSync.loadArchiveEntriesForTrackings(chunk.map(([tracking]) => tracking));
+          const localMap = Object.fromEntries(chunk);
+          const cloudMap = Object.fromEntries(cloudItems.map((item) => [item.tracking, item]));
+          const merged = this.mergeArchiveEntries(localMap, cloudMap);
+          const payload = Object.entries(merged).map(([tracking, entry]) => ({ tracking, entry }));
+          if (!(await firestoreSync.writeArchiveEntries(payload))) {
+            throw new Error('تعذر ترحيل الأرشيف القديم إلى البنية الجديدة');
+          }
         }
       }
 
@@ -1213,12 +1389,6 @@ const appMethods = {
         firestoreSync.pushDirtyParcels(this._dirtyParcels, t => this.parcels.find(p => (p.tracking || '').trim() === t) || null);
       }
 
-      // دفع عناصر الأرشيف المعدّلة عبر البنية V2 (سجل منفصل لكل عنصر)
-      if (this.settings.archiveSyncEnabled && this._dirtyArchive && this._dirtyArchive.size) {
-        pushedDirty = true;
-        firestoreSync.pushDirtyArchiveEntries(this._dirtyArchive, t => this.archive[t]);
-      }
-
       savePayload = {};
       // المهام لا تتغير عند حفظ إعدادات الواجهة.
       if (!lightweight) savePayload.tasks = this.tasks;
@@ -1280,128 +1450,287 @@ const appMethods = {
       sessionDate: this.sessionDate,
       lastUpdate: new Date().toISOString(),
     };
-
-    if (this._archiveStorageFailed) {
-      snapshot.archive = this.archive || {};
-      localStorage.setItem(LOCAL_DATA_KEY, JSON.stringify(snapshot));
-      this._archiveLocalDirty = false;
-      return;
+    if (this._archivePersistenceBlocked && legacyArchiveFallback) {
+      snapshot.archive = legacyArchiveFallback;
     }
-
-    if (!this._archiveStorageReady) {
-      const legacySnapshot = localStorage.getItem(LOCAL_DATA_KEY);
-      const archiveSnapshot = JSON.stringify(this.archive || {});
-      try {
-        // Shrink the legacy record first so moving its archive does not require
-        // enough localStorage quota to hold two copies at once.
-        localStorage.setItem(LOCAL_DATA_KEY, JSON.stringify(snapshot));
-        localStorage.setItem(LOCAL_ARCHIVE_KEY, archiveSnapshot);
-        this._archiveStorageReady = true;
-        this._archiveLocalDirty = false;
-      } catch (error) {
-        try {
-          if (legacySnapshot !== null) {
-            localStorage.setItem(LOCAL_DATA_KEY, legacySnapshot);
-          } else {
-            snapshot.archive = this.archive || {};
-            localStorage.setItem(LOCAL_DATA_KEY, JSON.stringify(snapshot));
-          }
-        } catch (restoreError) {
-          console.error("❌ تعذر استعادة نسخة الأرشيف القديمة بعد فشل الترحيل:", restoreError);
-          throw restoreError;
-        }
-        this._archiveStorageFailed = true;
-        this._archiveLocalDirty = false;
-        console.error("تعذر فصل الأرشيف المحلي؛ سيبقى محفوظاً مع البيانات القديمة:", error);
-        return;
-      }
-    } else if (this._archiveLocalDirty) {
-      try {
-        localStorage.setItem(LOCAL_ARCHIVE_KEY, JSON.stringify(this.archive || {}));
-        this._archiveLocalDirty = false;
-      } catch (error) {
-        console.error("❌ تعذر حفظ الأرشيف المحلي:", error);
-        throw error;
-      }
-    }
-
     localStorage.setItem(LOCAL_DATA_KEY, JSON.stringify(snapshot));
   },
 
-  loadLocalArchive(legacyArchive) {
-    const storedArchive = localStorage.getItem(LOCAL_ARCHIVE_KEY);
-    if (storedArchive !== null) {
-      try {
-        const parsed = JSON.parse(storedArchive);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          throw new Error("صيغة الأرشيف المحلي غير صالحة");
+  async separateLegacyArchiveSnapshot(data, rawSnapshot) {
+    if (!data || !Object.prototype.hasOwnProperty.call(data, "archive")) return true;
+    const activeSnapshot = { ...data };
+    const legacyArchive = activeSnapshot.archive || {};
+    delete activeSnapshot.archive;
+    const existingArchive = localStorage.getItem(LOCAL_ARCHIVE_KEY);
+    try {
+      if (existingArchive !== null) {
+        if (legacyArchive && Object.keys(legacyArchive).length) {
+          const entries = Object.entries(legacyArchive).map(([tracking, entry]) => {
+            const events = this.getRawArchiveEvents(entry);
+            return {
+              tracking,
+              entry: { events, latest: entry && entry.latest ? entry.latest : events[0] },
+              archiveSortAt: events.length
+                ? new Date(events[0].lastUpdate || events[0].statusUpdatedAt || 0).getTime() || 0
+                : 0,
+            };
+          });
+          await writeArchiveOutboxEntries(entries);
         }
-        this.archive = parsed;
-        this._archiveStorageReady = true;
-        this._archiveLocalDirty = false;
-        this._archiveStorageFailed = false;
-        return;
-      } catch (error) {
-        console.error("تعذر قراءة نسخة الأرشيف المنفصلة:", error);
-        if (!legacyArchive) {
-          this.archive = {};
-          this._archiveStorageFailed = true;
-          return;
-        }
+      } else {
+        localStorage.setItem(LOCAL_DATA_KEY, JSON.stringify(activeSnapshot));
+        localStorage.setItem(LOCAL_ARCHIVE_KEY, JSON.stringify(legacyArchive));
       }
+      localStorage.setItem(LOCAL_DATA_KEY, JSON.stringify(activeSnapshot));
+      return true;
+    } catch (error) {
+      try {
+        if (legacyArchive && Object.keys(legacyArchive).length) {
+          const entries = Object.entries(legacyArchive).map(([tracking, entry]) => {
+            const events = this.getRawArchiveEvents(entry);
+            return {
+              tracking,
+              entry: {
+                events,
+                latest: entry && entry.latest ? entry.latest : events[0],
+              },
+              archiveSortAt: events.length
+                ? new Date(events[0].lastUpdate || events[0].statusUpdatedAt || 0).getTime() || 0
+                : 0,
+            };
+          });
+          await writeArchiveOutboxEntries(entries);
+          localStorage.setItem(LOCAL_DATA_KEY, JSON.stringify(activeSnapshot));
+          return true;
+        }
+        localStorage.setItem(LOCAL_DATA_KEY, rawSnapshot);
+      } catch (restoreError) {
+        console.error("تعذر حفظ أو استعادة الأرشيف القديم:", restoreError);
+        throw restoreError;
+      }
+      console.error("تعذر نقل الأرشيف القديم إلى التخزين المنفصل:", error);
+      throw error;
     }
-
-    this.archive = this.normalizeArchiveMap(legacyArchive || {});
-    this._archiveStorageReady = false;
-    this._archiveLocalDirty = true;
   },
 
-  cleanupPhantomArchiveEntries() {
-    const FLAG = 'swipex_phantom_archive_cleanup_v1_done';
-    if (localStorage.getItem(FLAG) === 'true') return;
+  async queueArchiveEntries(entries) {
+    if (!entries.length) return;
+    await writeArchiveOutboxEntries(entries);
+    const pending = await readArchiveOutboxPage(null, 30);
+    this.archivePendingEvents = pending.records;
+  },
 
-    const activeTrackings = new Set(
-      (this.parcels || []).map(p => (p.tracking || '').trim()).filter(Boolean)
-    );
-    const phantomTrackings = Object.keys(this.archive || {})
-      .filter(tracking => activeTrackings.has(tracking));
+  getLegacyLocalArchiveEntries(trackings) {
+    const raw = localStorage.getItem(LOCAL_ARCHIVE_KEY);
+    if (!raw) return {};
+    const archive = JSON.parse(raw);
+    return Object.fromEntries(trackings.filter((tracking) => archive[tracking]).map((tracking) => [tracking, archive[tracking]]));
+  },
 
-    if (phantomTrackings.length === 0) {
-      localStorage.setItem(FLAG, 'true');
-      return;
-    }
+  async syncPendingArchiveOutbox() {
+    if (
+      this._archiveOutboxSyncPromise ||
+      !this.settings.archiveSyncEnabled ||
+      !navigator.onLine ||
+      !firestoreSync.isAvailable()
+    ) return this._archiveOutboxSyncPromise || false;
 
-    console.log(`🧹 تنظيف ${phantomTrackings.length} سجل أرشيف وهمي (طرود لا تزال نشطة):`, phantomTrackings);
-
-    phantomTrackings.forEach(tracking => {
-      delete this.archive[tracking];
-    });
-    this._archiveLocalDirty = true;
-
-    // حذف النسخ السحابية المقابلة أيضاً، بدفعات، إن كانت السحابة متاحة
-    if (firestoreSync.isAvailable() && window.db) {
-      const uid = firestoreSync.getUid();
-      if (uid) {
-        (async () => {
-          try {
-            for (let i = 0; i < phantomTrackings.length; i += 450) {
-              const batch = window.db.batch();
-              phantomTrackings.slice(i, i + 450).forEach(tracking => {
-                const ref = window.db.collection('users').doc(uid).collection('archive_v2').doc(tracking);
-                batch.delete(ref);
-              });
-              await batch.commit();
-            }
-          } catch (e) {
-            console.error('cleanupPhantomArchiveEntries (cloud delete):', e);
-          }
-        })();
+    this._archiveOutboxSyncPromise = (async () => {
+      let totalSynced = 0;
+      for (;;) {
+        const pending = await readArchiveOutboxBatch(30);
+        if (!pending.length) break;
+        const trackings = pending.map((record) => record.tracking);
+        const cloudItems = await firestoreSync.loadArchiveEntriesForTrackings(trackings);
+        const cloudMap = Object.fromEntries(cloudItems.map((item) => [item.tracking, item]));
+        const localMap = Object.fromEntries(pending.map((record) => [record.tracking, record.entry]));
+        const merged = this.mergeArchiveEntries(localMap, cloudMap);
+        const entries = Object.entries(merged).map(([tracking, entry]) => ({ tracking, entry }));
+        const saved = await firestoreSync.writeArchiveEntries(entries);
+        if (!saved) {
+          console.error("تعذر رفع الأرشيف المعلّق؛ سيبقى محفوظاً محلياً لإعادة المحاولة");
+          break;
+        }
+        await deleteArchiveOutboxEntries(trackings);
+        totalSynced += trackings.length;
       }
-    }
+      const pending = await readArchiveOutboxPage(null, 30);
+      this.archivePendingEvents = pending.records;
+      return totalSynced;
+    })().catch((error) => {
+      console.error("تعذر مزامنة الأرشيف المعلّق:", error);
+      return false;
+    }).finally(() => {
+      this._archiveOutboxSyncPromise = null;
+    });
+    return this._archiveOutboxSyncPromise;
+  },
 
-    localStorage.setItem(FLAG, 'true');
-    this.syncLocalStorage();
-    this.showToast(this.t('msg.archive_duplicates_cleaned', { count: phantomTrackings.length }), 'info');
+  async loadArchivePage(reset = false) {
+    if (this.archiveLoading && !reset) return;
+    if (reset) {
+      this.archivePageItems = [];
+      this.archivePageCursor = null;
+      this._archiveCloudCursor = null;
+      this._archiveOutboxCursor = null;
+      this._archivePageSource = "outbox";
+      this.archiveHasMore = true;
+      this.archiveError = "";
+    }
+    if (!this.archiveHasMore && !reset) return;
+
+    const requestId = ++this.archiveRequestId;
+    this.archiveLoading = true;
+    try {
+      await this.migrateLegacyLocalArchiveToOutbox();
+      if (requestId !== this.archiveRequestId) return;
+      let page = await readArchiveOutboxPage(this._archiveOutboxCursor, 30);
+      if (page.records.length) {
+        this._archiveOutboxCursor = page.cursor;
+        this._archivePageSource = "outbox";
+        const localMap = Object.fromEntries(page.records.map((record) => [record.tracking, record.entry]));
+        let mergedMap = localMap;
+        if (this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()) {
+          try {
+            const cloudItems = await firestoreSync.loadArchiveEntriesForTrackings(page.records.map((record) => record.tracking));
+            const cloudMap = Object.fromEntries(cloudItems.map((item) => [item.tracking, item]));
+            mergedMap = this.mergeArchiveEntries(localMap, cloudMap);
+          } catch (error) {
+            console.warn("تعذر دمج الأرشيف المعلّق مع نسخته السحابية مؤقتاً:", error);
+          }
+        }
+        const items = Object.entries(mergedMap).map(([tracking, entry]) => ({
+          tracking,
+          ...entry.latest,
+          events: entry.events,
+          searchPrefixes: firestoreSync.getArchiveSearchPrefixes(tracking, entry),
+          archiveSortAt: new Date(entry.latest && (entry.latest.lastUpdate || entry.latest.statusUpdatedAt) || 0).getTime() || 0,
+        }));
+        const existingTrackings = new Set(reset ? [] : this.archivePageItems.map((item) => item.tracking));
+        this.archivePageItems = reset
+          ? items
+          : this.archivePageItems.concat(items.filter((item) => !existingTrackings.has(item.tracking)));
+        this.archiveHasMore = page.hasMore ||
+          (this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable());
+        this.archivePageCursor = { source: "outbox", cursor: this._archiveOutboxCursor };
+        this.archiveIndexMeta = this.archiveIndexMeta || null;
+        if (this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()) {
+          this.syncPendingArchiveOutbox();
+        }
+      } else {
+        this._archivePageSource = "cloud";
+        if (!this.settings.archiveSyncEnabled || !navigator.onLine || !firestoreSync.isAvailable()) {
+          this.archiveHasMore = false;
+          if (!this.archivePageItems.length) {
+            this.archiveError = this.t("archive.connect_to_load");
+          }
+          return;
+        }
+        const pageResult = await firestoreSync.loadArchivePage({
+          pageSize: 30,
+          cursor: this._archiveCloudCursor,
+          search: this.archiveSearch,
+        });
+        if (requestId !== this.archiveRequestId) return;
+        this._archiveCloudCursor = pageResult.cursor;
+        this.archiveIndexMeta = pageResult.index;
+        const items = pageResult.items.map((entry) => ({
+          tracking: entry.tracking,
+          ...((entry.latest && typeof entry.latest === "object") ? entry.latest : entry),
+          events: Array.isArray(entry.events) ? entry.events : [],
+          searchPrefixes: entry.searchPrefixes || [],
+          archiveSortAt: entry.archiveSortAt || 0,
+        }));
+        const existingTrackings = new Set(reset ? [] : this.archivePageItems.map((item) => item.tracking));
+        this.archivePageItems = reset
+          ? items
+          : this.archivePageItems.concat(items.filter((item) => !existingTrackings.has(item.tracking)));
+        this.archiveHasMore = pageResult.hasMore;
+        this.archivePageCursor = { source: "cloud", cursor: this._archiveCloudCursor };
+      }
+    } catch (error) {
+      if (requestId === this.archiveRequestId) {
+        console.error("تعذر تحميل صفحة الأرشيف:", error);
+        this.archiveError = this.t("archive.load_failed");
+        this.archiveHasMore = false;
+      }
+    } finally {
+      if (requestId === this.archiveRequestId) this.archiveLoading = false;
+    }
+  },
+
+  async loadMoreArchive() {
+    if (this.archiveLoading || !this.archiveHasMore) return;
+    await this.loadArchivePage(false);
+  },
+
+  migrateLegacyLocalArchiveToOutbox() {
+    if (legacyArchiveOutboxMigrationPromise) return legacyArchiveOutboxMigrationPromise;
+    legacyArchiveOutboxMigrationPromise = (async () => {
+      if (this._archivePersistenceBlocked && legacyArchiveFallback) {
+        const fallbackEntries = Object.entries(legacyArchiveFallback);
+        for (let offset = 0; offset < fallbackEntries.length; offset += 200) {
+          const payload = fallbackEntries.slice(offset, offset + 200).map(([tracking, rawEntry]) => {
+            const events = this.getRawArchiveEvents(rawEntry);
+            const latest = rawEntry && rawEntry.latest ? rawEntry.latest : events[0] || rawEntry;
+            return {
+              tracking,
+              entry: { events, latest },
+              archiveSortAt: events.length
+                ? new Date(events[0].lastUpdate || events[0].statusUpdatedAt || 0).getTime() || 0
+                : 0,
+            };
+          });
+          await writeArchiveOutboxEntries(payload);
+        }
+        this._archivePersistenceBlocked = false;
+        legacyArchiveFallback = null;
+        this.persistLocalSnapshot();
+      }
+
+      const rawArchive = localStorage.getItem(LOCAL_ARCHIVE_KEY);
+      if (!rawArchive) return 0;
+      const legacyArchive = JSON.parse(rawArchive);
+      if (!legacyArchive || typeof legacyArchive !== "object") {
+        throw new Error("صيغة الأرشيف المحلي القديم غير صالحة");
+      }
+
+      const entries = Object.entries(legacyArchive);
+      for (let offset = 0; offset < entries.length; offset += 200) {
+        const payload = entries.slice(offset, offset + 200).map(([tracking, rawEntry]) => {
+          const events = this.getRawArchiveEvents(rawEntry);
+          const latest = rawEntry && rawEntry.latest ? rawEntry.latest : events[0] || rawEntry;
+          return {
+            tracking,
+            entry: { events, latest },
+            archiveSortAt: events.length
+              ? new Date(events[0].lastUpdate || events[0].statusUpdatedAt || 0).getTime() || 0
+              : 0,
+          };
+        });
+        await writeArchiveOutboxEntries(payload);
+      }
+
+      localStorage.removeItem(LOCAL_ARCHIVE_KEY);
+      const rawData = localStorage.getItem(LOCAL_DATA_KEY);
+      if (rawData) {
+        const data = JSON.parse(rawData);
+        if (Object.prototype.hasOwnProperty.call(data, "archive")) {
+          delete data.archive;
+          localStorage.setItem(LOCAL_DATA_KEY, JSON.stringify(data));
+        }
+      }
+      return entries.length;
+    })().finally(() => {
+      legacyArchiveOutboxMigrationPromise = null;
+    });
+    return legacyArchiveOutboxMigrationPromise;
+  },
+
+  async migrateLegacyLocalArchiveToCloud() {
+    if (!this.settings.archiveSyncEnabled || !navigator.onLine || !firestoreSync.isAvailable()) return 0;
+    await this.migrateLegacyLocalArchiveToOutbox();
+    return this.syncPendingArchiveOutbox();
   },
 
   async loadData() {
@@ -1421,11 +1750,19 @@ const appMethods = {
     // Local-First: قراءة localStorage ووضعها في reactive state فوراً
     const saved = localStorage.getItem(LOCAL_DATA_KEY);
     let canPersistLocalSnapshot = !saved;
-    let hasLegacyArchiveSnapshot = false;
     if (saved) {
       try {
         const data = JSON.parse(saved);
-        hasLegacyArchiveSnapshot = Object.prototype.hasOwnProperty.call(data, "archive");
+        try {
+          await this.separateLegacyArchiveSnapshot(data, saved);
+          this._archivePersistenceBlocked = false;
+          legacyArchiveFallback = null;
+        } catch (archiveError) {
+          this._archivePersistenceBlocked = true;
+          legacyArchiveFallback = data.archive || null;
+          console.error("تعذر ترحيل الأرشيف القديم بأمان:", archiveError);
+          this.showToast(this.t("archive.local_migration_failed"), "error", 8000);
+        }
         // تحميل البيانات المحلية كبيانات أولية (لم تعد "مؤقتة" تُستبدل لاحقاً)
         this.parcels = (data.parcels || []).map((parcel) =>
           this.normalizeParcelRecord(parcel),
@@ -1437,7 +1774,7 @@ const appMethods = {
           this.reassignParcelSortOrder();
           localStorage.setItem('swipex_sortorder_migration_v1_done', 'true');
         }
-        this.loadLocalArchive(data.archive);
+        this.archivePageItems = [];
         canPersistLocalSnapshot = true;
         this.sessionDate = data.sessionDate || null;
         this._settingsLocalUpdatedAt = data.settingsUpdatedAt || null;
@@ -1463,14 +1800,10 @@ const appMethods = {
       }
     } else {
       console.log("⚠ لا توجد بيانات محلية - سيتم التحميل من السحابة فقط");
-      this.loadLocalArchive(null);
+      this.archivePageItems = [];
     }
 
-    if (
-      canPersistLocalSnapshot &&
-      !this._archiveStorageFailed &&
-      (!this._archiveStorageReady || hasLegacyArchiveSnapshot)
-    ) {
+    if (canPersistLocalSnapshot) {
       this.persistLocalSnapshot();
     }
 
@@ -1482,8 +1815,13 @@ const appMethods = {
     // المزامنة السحابية تعمل في الخلفية دون انتظارها قبل عرض الواجهة
     this.scheduleBackgroundSync();
 
-    // تنظيف السجلات الوهمية (طرود نشطة نسجّلت في الأرشيف بالخطأ) — مرة واحدة لكل جهاز
-    this.cleanupPhantomArchiveEntries();
+    if (!this._archiveOnlineHandler) {
+      this._archiveOnlineHandler = () => {
+        this.migrateLegacyLocalArchiveToCloud()
+          .catch((error) => console.error("تعذرت مزامنة الأرشيف عند عودة الاتصال:", error));
+      };
+      window.addEventListener("online", this._archiveOnlineHandler);
+    }
 
     this.showClearDataConfirm = false;
     this.$nextTick(() => {
@@ -1617,17 +1955,6 @@ const appMethods = {
         }
       }
 
-      // اختيار الأرشيف الأحدث مع دمج على مستوى كل طرد
-      if (cloud.archive && typeof cloud.archive === "object") {
-        const merged = this.mergeArchiveEntries(this.archive || {}, cloud.archive);
-        if (!this.archiveMapsEqual(merged, this.archive)) {
-          this.archive = merged;
-          this._archiveLocalDirty = true;
-        }
-        console.log("✓ تم دمج الأرشيف (محلي + سحابي)");
-        loaded = true;
-      }
-
       // اختيار المهام الأحدثة
       if (cloud.tasks && cloud.tasks.length > 0) {
         const selectedTasks = localDataCache?.tasks
@@ -1707,7 +2034,10 @@ const appMethods = {
           if (this.parcels.length > 0) this.finishParcelLoading();
 
           // الهجرة: نسخ state الحالية (دمج محلي+سحابي) إلى V2 (تتخطّى إعادة التحميل داخلياً لتجنب التكرار)
-          await this.migrateToV2Structure({ skipReload: true });
+          await this.migrateToV2Structure({
+            skipReload: true,
+            legacyArchive: cloud && cloud.archive,
+          });
 
           // تحميل تدريجي للطرود من V2 مع تحديث فوري للواجهة بعد كل صفحة
           this.initialSyncProgress = { loaded: 0 };
@@ -1731,22 +2061,7 @@ const appMethods = {
             if (this.parcels.length > 0) this.finishParcelLoading();
           };
 
-          const onArchivePage = (items) => {
-            const incomingMap = {};
-            items.forEach((it) => {
-              const t = (it.tracking || '').trim();
-              if (t && !it.deleted) incomingMap[t] = it;
-            });
-            const normalized = this.normalizeArchiveMap(incomingMap);
-            this.archive = { ...this.archive, ...normalized };
-            this._archiveLocalDirty = true;
-            this.initialSyncProgress = { loaded: Object.keys(this.archive).length };
-          };
-
-          await Promise.all([
-            firestoreSync.loadAllParcelsV2({ onPage: onParcelsPage }),
-            firestoreSync.loadAllArchiveV2({ onPage: onArchivePage }),
-          ]);
+          await firestoreSync.loadAllParcelsV2({ onPage: onParcelsPage });
 
           this.detectDuplicates();
           this.sortParcelsByOrder();
@@ -1779,23 +2094,6 @@ const appMethods = {
           const changedParcels = await firestoreSync.pullChangedParcels(lastSyncedAtMillis);
           changedParcels.forEach((item) => this.applyIncomingParcelChange(item.tracking, item, 'modified'));
 
-          // فروقات الأرشيف منذ آخر مزامنة (فقط إن كانت مزامنة الأرشيف مفعّلة)
-          if (this.settings.archiveSyncEnabled) {
-            const changedArchive = await firestoreSync.pullChangedArchive(lastSyncedAtMillis);
-            const incomingMap = {};
-            changedArchive.forEach((it) => {
-              const t = (it.tracking || '').trim();
-              if (t && !it.deleted) incomingMap[t] = it;
-            });
-            if (Object.keys(incomingMap).length) {
-              const merged = this.mergeArchiveEntries(this.archive, incomingMap);
-              if (!this.archiveMapsEqual(merged, this.archive)) {
-                this.archive = merged;
-                this._archiveLocalDirty = true;
-              }
-            }
-          }
-
           this.detectDuplicates();
           this.syncLocalStorage();
           loaded = true;
@@ -1804,6 +2102,11 @@ const appMethods = {
           await firestoreSync.updateSyncMeta();
         }
 
+        if (this.settings.archiveSyncEnabled) {
+          this.migrateLegacyLocalArchiveToCloud().catch((error) => {
+            console.error("تعذر ترحيل الأرشيف المحلي إلى السحابة:", error);
+          });
+        }
         this.initialSyncProgress = null;
         this.syncStatus = loaded ? "synced" : "idle";
         firestoreSync._initialLoadDone = true;
@@ -2232,12 +2535,18 @@ const appMethods = {
     );
   },
 
-  archiveCurrentParcels() {
-    let archiveChanged = false;
+  async archiveCurrentParcels() {
+    if (this.parcels.some((parcel) => !(parcel.tracking || "").trim())) {
+      const error = new Error("تعذر أرشفة طرد لا يحمل رقم تتبع");
+      this.showToast(this.t("archive.missing_tracking"), "error", 8000);
+      throw error;
+    }
+    const records = new Map();
     this.parcels.forEach((p) => {
       const tracking = (p.tracking || "").trim();
       if (!tracking) return;
       const event = {
+        eventId: "",
         status: p.status,
         statusUpdatedAt: p.statusUpdatedAt || p.updatedAt || new Date().toISOString(),
         notes: p.notes || "",
@@ -2264,33 +2573,32 @@ const appMethods = {
           ? p.openingAllowed
           : null,
       };
-
-      const existing = this.archive[tracking];
-      if (existing) {
-        const events = this.getArchiveEvents(existing);
-        events.unshift(event);
-        this.archive[tracking] = {
-          events,
-          latest: event,
-        };
-      } else {
-        this.archive[tracking] = {
-          events: [event],
-          latest: event,
-        };
-      }
-      archiveChanged = true;
-      if (this._dirtyArchive) this._dirtyArchive.add(tracking);
-      if (this._dirtyParcels) this._dirtyParcels.add(tracking);
+      event.eventId = archiveOutboxEventId(tracking, event);
+      const current = records.get(tracking);
+      const events = current ? current.entry.events.concat(event) : [event];
+      events.sort((left, right) => new Date(right.lastUpdate) - new Date(left.lastUpdate));
+      records.set(tracking, {
+        tracking,
+        entry: { events, latest: events[0] },
+        archiveSortAt: new Date(events[0].lastUpdate).getTime(),
+      });
     });
-    if (archiveChanged) this._archiveLocalDirty = true;
+    try {
+      await this.queueArchiveEntries(Array.from(records.values()));
+    } catch (error) {
+      console.error("تعذر حفظ الأرشيف محلياً:", error);
+      this.showToast(this.t("archive.local_save_failed"), "error", 8000);
+      throw error;
+    }
+    if (this._dirtyParcels) records.forEach((record) => this._dirtyParcels.add(record.tracking));
+    this.syncPendingArchiveOutbox();
+    return records.size;
   },
 
   // أرشفة ذرّية لليوم السابق عند بدء يوم جديد:
   // - ينتظر اكتمال أول تحميل للإعدادات من السحابة (حتى لا نعمل على نسخة محلية فقط)
   // - يقارن sessionDate بتاريخ اليوم
-  // - عند تغيّر اليوم: يُرشيف الطرود الحالية ويحفظ فوراً (الطرد يُعلَّم deleted:true
-  //   عبر _dirtyArchive + _dirtyParcels في archiveCurrentParcels) ثم يبدأ جلسة جديدة
+  // - عند تغيّر اليوم: يحفظ الأرشيف محلياً قبل إزالة الطرود النشطة ثم يبدأ جلسة جديدة
   async ensureCurrentWorkDay() {
     if (firestoreSync._initialLoadDone === false && this._cloudLoadPromise) {
       await this._cloudLoadPromise;
@@ -2299,7 +2607,7 @@ const appMethods = {
     let archived = 0;
     if (this.sessionDate && this.sessionDate !== today && this.parcels.length > 0) {
       console.log("📦 أرشفة " + this.parcels.length + " طرد من يوم " + this.sessionDate + "...");
-      this.archiveCurrentParcels();
+      await this.archiveCurrentParcels();
       archived = this.parcels.length;
       this.parcels = [];
       this.sessionDate = today;
@@ -2314,14 +2622,18 @@ const appMethods = {
     return archived;
   },
 
-  manualArchive() {
+  async manualArchive() {
     if (this.parcels.length === 0) {
       this.showToast(this.t("msg.nothing_to_archive"), "info");
       return;
     }
     const count = this.parcels.length;
     console.log("📦 أرشفة يدوية: " + count + " طرد...");
-    this.archiveCurrentParcels();
+    try {
+      await this.archiveCurrentParcels();
+    } catch (error) {
+      return;
+    }
     this.parcels = [];
     this.sessionDate = this.getTodayString();
     this._settingsDirty = true;
@@ -2332,15 +2644,12 @@ const appMethods = {
   toggleArchiveSync(enabled) {
     this.settings.archiveSyncEnabled = enabled;
 
-    // تفعيل/تعطيل مستمع الأرشيف V2 حسب الإعداد
-    if (this._v2ArchiveUnsub) {
-      this._v2ArchiveUnsub();
-      this._v2ArchiveUnsub = null;
-    }
-    if (enabled && firestoreSync.isAvailable() && firebase.auth().currentUser) {
-      this._v2ArchiveUnsub = firestoreSync.listenToArchiveV2((id, data, type) => {
-        this._handleIncomingArchiveChange(id, data, type);
-      });
+    if (enabled) {
+      this.migrateLegacyLocalArchiveToCloud()
+        .catch((error) => {
+          console.error("تعذرت مزامنة الأرشيف:", error);
+          this.showToast(this.t("archive.load_failed"), "error");
+        });
     }
 
     this.showToast(this.t(enabled ? 'msg.archive_sync_on' : 'msg.archive_sync_off'), 'info');
@@ -2356,35 +2665,15 @@ const appMethods = {
       this.showToast(this.t("msg.archive_sync_off"), "warning");
       return;
     }
-    const keys = Object.keys(this.archive || {});
-    if (!keys.length) {
-      this.showToast(this.t("msg.archive_empty"), "info");
-      return;
-    }
-    const uid = firestoreSync.getUid();
-    if (!uid || !window.db) {
-      this.showToast(this.t("msg.not_logged_in"), "error");
-      return;
-    }
-
-    // نبني قوائم خفيفة (tracking + المرجع) ثم نرفع عبر العملية المشتركة الآمنة
-    // (تعقيم + دفعات صغيرة + إعادة محاولة فردية عند فشل الدفعة)
-    const candidates = Object.entries(this.archive)
-      .filter(([tracking, entry]) => entry && typeof entry === 'object'
-        && tracking && typeof tracking === 'string' && tracking.trim())
-      .map(([tracking, entry]) => ({ tracking: tracking.trim(), raw: entry }));
-
-    if (!candidates.length) {
-      this.showToast(this.t("msg.archive_empty"), "info");
-      return;
-    }
-    this.showToast(this.t("msg.syncing_items", { count: candidates.length }), "info");
     try {
-      const result = await this.pushRecordsProgressive('archive_v2', candidates);
-      if (result.failed > 0) {
-        this.showToast(this.t('msg.sync_partial', { done: result.done, total: result.done + result.failed, failed: result.failed }), 'warning');
+      const synced = await this.migrateLegacyLocalArchiveToCloud();
+      const remaining = await countArchiveOutboxEntries();
+      if (remaining > 0) {
+        this.showToast(this.t("archive.sync_pending", { count: remaining }), "warning");
+      } else if (synced > 0) {
+        this.showToast(this.t("archive.sync_complete", { count: synced }), "success");
       } else {
-        this.showToast(this.t("msg.sync_items_done", { count: result.done }), "success");
+        this.showToast(this.t("msg.archive_empty"), "info");
       }
     } catch (e) {
       console.error('syncArchiveToCloud:', e);
@@ -2393,10 +2682,6 @@ const appMethods = {
   },
 
   openArchiveExportDialog() {
-    if (!Object.keys(this.archive || {}).length) {
-      this.exportArchive();
-      return;
-    }
     this.showArchiveExportDialog = true;
   },
 
@@ -2406,53 +2691,100 @@ const appMethods = {
   },
 
   async exportArchive(filteredOnly = false) {
-    await window.loadHeavyLib('xlsx');
-    const archiveEntries = filteredOnly
-      ? Array.from(new Set((this.filteredArchive || []).map(item => item.tracking)))
-          .map(tracking => [tracking, this.archive[tracking]])
-          .filter(([, data]) => data)
-      : Object.entries(this.archive || {});
-    const archiveCount = archiveEntries.length;
-    if (!archiveCount) {
-      this.showToast(this.t("msg.no_archive_export"), "info");
-      return;
-    }
+    try {
+      const archive = await this.getAllArchiveEntries();
+      let archiveEntries = Object.entries(archive);
+      if (filteredOnly) {
+        const query = String(this.archiveSearch || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+        archiveEntries = archiveEntries.filter(([tracking, data]) => {
+          const latest = this.getArchiveEvents(data)[0] || {};
+          if (query && !firestoreSync.getArchiveSearchPrefixes(tracking, data).includes(query)) return false;
+          if (this.archiveStatusFilter && latest.status !== this.archiveStatusFilter) return false;
+          if (this.archiveMunicipalityFilter && latest.municipality !== this.archiveMunicipalityFilter) return false;
+          if (this.archiveTagFilter && latest.tag !== this.archiveTagFilter) return false;
+          return true;
+        });
+      }
+      const archiveCount = archiveEntries.length;
+      if (!archiveCount) {
+        this.showToast(this.t("msg.no_archive_export"), "info");
+        return;
+      }
+      await window.loadHeavyLib('xlsx');
 
-    const rows = [];
-    archiveEntries.forEach(([tracking, data]) => {
-      const events = this.getArchiveEvents(data);
-      events.forEach((event, idx) => {
-        rows.push({
-          "رقم التتبع": tracking,
-          "الترتيب": idx + 1,
-          "آخر تحديث": event.statusUpdatedAt || event.lastUpdate || "",
-          "الحالة": event.status || "",
-          "ملاحظات": event.notes || "",
-          "التمييز": event.tag || "",
-          "المبلغ": event.amount || 0,
-          "البلدية": event.municipality || "",
-          "المستلم": event.receiver || "",
-          "الهاتف": event.phone || "",
-          "الهاتف 2": event.phone2 || "",
-          "SMS مستلم": event.smsSent ? "نعم" : "لا",
-          "SMS مرسل": event.senderSmsSent ? "نعم" : "لا",
+      const rows = [];
+      archiveEntries.forEach(([tracking, data]) => {
+        const events = this.getArchiveEvents(data);
+        events.forEach((event, idx) => {
+          rows.push({
+            "رقم التتبع": tracking,
+            "الترتيب": idx + 1,
+            "آخر تحديث": event.statusUpdatedAt || event.lastUpdate || "",
+            "الحالة": event.status || "",
+            "ملاحظات": event.notes || "",
+            "التمييز": event.tag || "",
+            "المبلغ": event.amount || 0,
+            "البلدية": event.municipality || "",
+            "المستلم": event.receiver || "",
+            "الهاتف": event.phone || "",
+            "الهاتف 2": event.phone2 || "",
+            "SMS مستلم": event.smsSent ? "نعم" : "لا",
+            "SMS مرسل": event.senderSmsSent ? "نعم" : "لا",
+          });
         });
       });
-    });
 
-    const ws = XLSX.utils.json_to_sheet(rows);
-    ws['!cols'] = [
-      { wch: 20 }, { wch: 8 },  { wch: 20 },
-      { wch: 15 }, { wch: 40 }, { wch: 15 },
-      { wch: 10 }, { wch: 15 }, { wch: 25 },
-      { wch: 15 }, { wch: 15 }, { wch: 12 },
-      { wch: 12 },
-    ];
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws['!cols'] = [
+        { wch: 20 }, { wch: 8 },  { wch: 20 },
+        { wch: 15 }, { wch: 40 }, { wch: 15 },
+        { wch: 10 }, { wch: 15 }, { wch: 25 },
+        { wch: 15 }, { wch: 15 }, { wch: 12 },
+        { wch: 12 },
+      ];
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "الأرشيف");
-    XLSX.writeFile(wb, `SwiPex_Archive_${new Date().toISOString().slice(0, 10)}.xlsx`);
-    this.showToast(this.t('msg.archive_exported', { count: archiveCount }), "success");
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "الأرشيف");
+      XLSX.writeFile(wb, `SwiPex_Archive_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      this.showToast(this.t('msg.archive_exported', { count: archiveCount }), "success");
+    } catch (error) {
+      console.error("تعذر تصدير الأرشيف:", error);
+      this.showToast(error.message || this.t("msg.archive_export_failed"), "error");
+    }
+  },
+
+  async getAllArchiveEntries() {
+    const archive = {};
+    let localCursor = null;
+    do {
+      const page = await readArchiveOutboxPage(localCursor, 100);
+      page.records.forEach((record) => {
+        archive[record.tracking] = record.entry;
+      });
+      localCursor = page.cursor;
+      if (!page.hasMore) break;
+    } while (true);
+
+    const rawLegacy = localStorage.getItem(LOCAL_ARCHIVE_KEY);
+    if (rawLegacy) {
+      const legacy = JSON.parse(rawLegacy);
+      Object.assign(archive, this.mergeArchiveEntries(legacy, archive));
+    }
+
+    if (this.settings.archiveSyncEnabled) {
+      if (!navigator.onLine || !firestoreSync.isAvailable()) {
+        throw new Error(this.t("archive.export_requires_connection"));
+      }
+      let cursor = null;
+      do {
+        const page = await firestoreSync.loadArchivePage({ pageSize: 100, cursor, search: '' });
+        const cloud = Object.fromEntries(page.items.map((entry) => [entry.tracking, entry]));
+        Object.assign(archive, this.mergeArchiveEntries(archive, cloud));
+        cursor = page.cursor;
+        if (!page.hasMore) break;
+      } while (true);
+    }
+    return archive;
   },
 
   openArchiveImport() {
@@ -2467,7 +2799,7 @@ const appMethods = {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       try {
         const data = new Uint8Array(e.target.result);
         const workbook = XLSX.read(data, { type: "array" });
@@ -2494,24 +2826,40 @@ const appMethods = {
           });
         });
 
+        const trackings = Object.keys(archiveMap);
+        const pendingItems = await readArchiveOutboxEntries(trackings);
+        const localMap = Object.fromEntries(pendingItems.map((record) => [record.tracking, record.entry]));
+        let cloudItems = [];
+        if (this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()) {
+          cloudItems = await firestoreSync.loadArchiveEntriesForTrackings(trackings);
+        }
+        const existingMap = this.mergeArchiveEntries(
+          localMap,
+          Object.fromEntries(cloudItems.map((item) => [item.tracking, item])),
+        );
+        const importedMap = {};
         let added = 0;
         let updated = 0;
         Object.entries(archiveMap).forEach(([tracking, rawEvents]) => {
-          const cleanTracking = tracking.trim();
-          if (!cleanTracking) return;
           rawEvents.sort((a, b) => new Date(b.lastUpdate || 0) - new Date(a.lastUpdate || 0));
-          if (this.archive[cleanTracking]) {
+          rawEvents.forEach((item) => { item.eventId = archiveOutboxEventId(tracking, item); });
+          if (existingMap[tracking]) {
             updated++;
           } else {
             added++;
           }
-          this.archive[cleanTracking] = { events: rawEvents, latest: rawEvents[0] };
-          this._archiveLocalDirty = true;
-          if (this._dirtyArchive) this._dirtyArchive.add(cleanTracking);
+          importedMap[tracking] = { events: rawEvents, latest: rawEvents[0] };
         });
 
+        const merged = this.mergeArchiveEntries(importedMap, existingMap);
+        await this.queueArchiveEntries(Object.entries(merged).map(([tracking, entry]) => ({
+          tracking,
+          entry,
+          archiveSortAt: new Date(entry.latest && (entry.latest.lastUpdate || entry.latest.statusUpdatedAt) || 0).getTime() || 0,
+        })));
+        this.syncPendingArchiveOutbox();
         this.archiveVisibleCount = 30;
-        this.saveData();
+        if (this.appPage === 'archive') this.loadArchivePage(true);
         this.showToast(this.t('msg.archive_imported', { added: added, updated: updated }), "success");
       } catch (error) {
         console.error("Archive import failed:", error);
@@ -2546,6 +2894,21 @@ const appMethods = {
       if (t) existingMap.set(t, p);
     });
 
+    const importTrackings = Array.from(new Set(newParcels.map((parcel) => (parcel.tracking || "").trim()).filter(Boolean)));
+    const [outboxItems, cloudArchiveItems] = await Promise.all([
+      readArchiveOutboxEntries(importTrackings),
+      this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()
+        ? firestoreSync.loadArchiveEntriesForTrackings(importTrackings)
+        : Promise.resolve([]),
+    ]);
+    const knownArchive = this.mergeArchiveEntries(
+      this.mergeArchiveEntries(
+        this.getLegacyLocalArchiveEntries(importTrackings),
+        Object.fromEntries(outboxItems.map((record) => [record.tracking, record.entry])),
+      ),
+      Object.fromEntries(cloudArchiveItems.map((item) => [item.tracking, item])),
+    );
+
     const processedParcels = [...this.parcels];
 
     newParcels.forEach((newParcel) => {
@@ -2558,7 +2921,7 @@ const appMethods = {
       }
 
       // هل له سجل في الأرشيف؟
-      const archivedData = this.archive[tracking];
+      const archivedData = knownArchive[tracking];
       const archiveEvents = archivedData ? this.getArchiveEvents(archivedData) : [];
       const latestArchivedEvent = archiveEvents.length ? archiveEvents[0] : null;
       const hasImportedStatus =
@@ -2650,64 +3013,63 @@ const appMethods = {
   },
 
   // ========== Customer History (سجل العميل) ==========
-  _buildArchivePhoneMap() {
-    const map = {};
-    for (const [tracking, data] of Object.entries(this.archive)) {
-      const events = this.getArchiveEvents(data);
-      const latest = events.length ? events[0] : null;
-      if (!latest) continue;
-      const phones = [latest.phone, latest.phone2].filter(Boolean);
-      phones.forEach(ph => {
-        if (!map[ph]) map[ph] = [];
-        map[ph].push({ tracking, ...latest });
-      });
-    }
-    for (const key in map) {
-      map[key].sort((a, b) => new Date(b.lastUpdate || 0) - new Date(a.lastUpdate || 0));
-    }
-    return map;
-  },
-
-  getCustomerHistoryCount(parcel) {
-    if (!parcel || !parcel.phone || !this._archivePhoneMap) return 0;
-    const map = this._archivePhoneMap;
-    const seen = new Set();
+  async openCustomerHistory(parcel) {
+    if (!parcel) return;
     const tracking = (parcel.tracking || '').trim();
-    [parcel.phone, parcel.phone2].filter(Boolean).forEach(ph => {
-      (map[ph] || []).forEach(item => {
-        if (item.tracking !== tracking) seen.add(item.tracking);
-      });
-    });
-    return seen.size;
-  },
-
-  openCustomerHistory(parcel) {
-    const map = this._archivePhoneMap || {};
-    const tracking = (parcel.tracking || '').trim();
-    const seen = new Set();
-    const results = [];
-    [parcel.phone, parcel.phone2].filter(Boolean).forEach(ph => {
-      (map[ph] || []).forEach(item => {
-        if (item.tracking !== tracking && !seen.has(item.tracking)) {
-          seen.add(item.tracking);
-          results.push(item);
-        }
-      });
-    });
-    results.sort((a, b) => new Date(b.lastUpdate || 0) - new Date(a.lastUpdate || 0));
-
-    const currentPhones = new Set([parcel.phone, parcel.phone2].filter(Boolean));
-    const phoneSuggestions = new Set();
-    results.forEach(item => {
-      [item.phone, item.phone2].filter(Boolean).forEach(ph => {
-        if (!currentPhones.has(ph)) phoneSuggestions.add(ph);
-      });
-    });
-
+    const phones = [parcel.phone, parcel.phone2].filter(Boolean).map(String);
     this.customerHistoryParcel = parcel;
-    this.customerHistoryData = results;
-    this.customerHistoryPhoneSuggestions = Array.from(phoneSuggestions).sort();
+    this.customerHistoryData = [];
+    this.customerHistoryPhoneSuggestions = [];
+    this.customerHistoryLoading = true;
     this.showCustomerHistory = true;
+
+    try {
+      const [localRecords, cloudRecords] = await Promise.all([
+        readArchiveOutboxByPhones(phones),
+        this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()
+          ? firestoreSync.findArchivesByPhone(phones, tracking)
+          : Promise.resolve([]),
+      ]);
+      const localMap = Object.fromEntries(localRecords.map((record) => [record.tracking, record.entry]));
+      let legacyMap = {};
+      const rawLegacy = localStorage.getItem(LOCAL_ARCHIVE_KEY);
+      if (rawLegacy) {
+        const legacy = JSON.parse(rawLegacy);
+        const phoneSet = new Set(phones);
+        legacyMap = Object.fromEntries(Object.entries(legacy).filter(([, entry]) => {
+          const latest = this.getArchiveEvents(entry)[0] || {};
+          return phoneSet.has(String(latest.phone || '')) || phoneSet.has(String(latest.phone2 || ''));
+        }));
+      }
+      const cloudMap = Object.fromEntries(cloudRecords.map((item) => [item.tracking, item]));
+      const merged = this.mergeArchiveEntries(
+        this.mergeArchiveEntries(legacyMap, localMap),
+        cloudMap,
+      );
+      const results = Object.entries(merged)
+        .filter(([itemTracking]) => itemTracking !== tracking)
+        .map(([itemTracking, data]) => {
+          const latest = this.getArchiveEvents(data)[0] || {};
+          return { tracking: itemTracking, ...latest };
+        })
+        .sort((left, right) => new Date(right.lastUpdate || right.statusUpdatedAt || 0) - new Date(left.lastUpdate || left.statusUpdatedAt || 0));
+
+      const currentPhones = new Set(phones);
+      const phoneSuggestions = new Set();
+      results.forEach(item => {
+        [item.phone, item.phone2].filter(Boolean).forEach(phone => {
+          if (!currentPhones.has(String(phone))) phoneSuggestions.add(phone);
+        });
+      });
+
+      this.customerHistoryData = results;
+      this.customerHistoryPhoneSuggestions = Array.from(phoneSuggestions).sort();
+    } catch (error) {
+      console.error("تعذر تحميل سجل العميل:", error);
+      this.showToast(this.t("customer_history.load_failed"), "error");
+    } finally {
+      this.customerHistoryLoading = false;
+    }
   },
 
   copyCustomerHistoryDetails(item) {
@@ -2746,6 +3108,7 @@ const appMethods = {
     this.customerHistoryParcel = null;
     this.customerHistoryData = [];
     this.customerHistoryPhoneSuggestions = [];
+    this.customerHistoryLoading = false;
   },
 
   // ========== History ==========
@@ -2756,10 +3119,32 @@ const appMethods = {
     this.showHistoryModal = true;
   },
 
-  showHistory(parcel) {
+  async showHistory(parcel) {
     if (!parcel) return;
     const tracking = (parcel.tracking || "").trim();
-    const archivedData = tracking ? this.archive[tracking] : null;
+    let archivedData = tracking
+      ? this.archivePageItems.find((item) => item.tracking === tracking)
+      : null;
+    if (!archivedData && tracking) {
+      try {
+        const [localRecords, cloudItems] = await Promise.all([
+          readArchiveOutboxEntries([tracking]),
+          this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()
+            ? firestoreSync.loadArchiveEntriesForTrackings([tracking])
+            : Promise.resolve([]),
+        ]);
+        const localMap = Object.fromEntries(localRecords.map((record) => [record.tracking, record.entry]));
+        const legacyMap = this.getLegacyLocalArchiveEntries([tracking]);
+        const cloudMap = Object.fromEntries(cloudItems.map((item) => [item.tracking, item]));
+        archivedData = this.mergeArchiveEntries(
+          this.mergeArchiveEntries(legacyMap, localMap),
+          cloudMap,
+        )[tracking] || null;
+      } catch (error) {
+        console.error("تعذر تحميل سجل الطرد:", error);
+        this.showToast(this.t("archive.load_failed"), "error");
+      }
+    }
     if (archivedData) {
       this.currentHistory = this.getArchiveEvents(archivedData);
     } else if (parcel.history) {
@@ -2769,6 +3154,7 @@ const appMethods = {
         .filter(Boolean)
         .sort((a, b) => new Date(b.lastUpdate || 0) - new Date(a.lastUpdate || 0));
     } else {
+      this.showToast(this.t("archive.no_history"), "info");
       return;
     }
     this.showHistoryModal = true;
@@ -2778,7 +3164,7 @@ const appMethods = {
     if (!parcel) return false;
     if (parcel.history && Array.isArray(parcel.history) && parcel.history.length > 0) return true;
     const tracking = (parcel.tracking || "").trim();
-    return !!(tracking && this.archive && this.archive[tracking]);
+    return !!tracking;
   },
 
   formatDate(isoString) {
@@ -5444,13 +5830,6 @@ const appMethods = {
               });
               console.log("✓ تم تفعيل مستمع V2 للطرود الفردية");
 
-              if (this._v2ArchiveUnsub) return;
-              if (this.settings.archiveSyncEnabled !== false) {
-                this._v2ArchiveUnsub = firestoreSync.listenToArchiveV2((id, data, type) => {
-                  this._handleIncomingArchiveChange(id, data, type);
-                });
-                console.log("✓ تم تفعيل مستمع V2 للأرشيف الفردي");
-              }
             });
           }
         } else {
@@ -5563,45 +5942,24 @@ const appMethods = {
               : new Date(syncMeta.lastSyncedAt).getTime())
           : 0;
 
-        const [changedParcels, changedArchive] = await Promise.race([
-          Promise.all([
-            firestoreSync.pullChangedParcels(sinceMillis),
-            firestoreSync.pullChangedArchive(sinceMillis),
-          ]),
+        const changedParcels = await Promise.race([
+          firestoreSync.pullChangedParcels(sinceMillis),
           new Promise((_, reject) =>
             setTimeout(() => reject(new Error("SYNC_LOAD_TIMEOUT")), 8000)
           )
         ]).catch(e => {
           if (e.message === "SYNC_LOAD_TIMEOUT") {
             console.log("⏳ تجاوزت مهلة السحب - متابعة بالبيانات المحلية");
-            return [[], []];
+            return [];
           }
           throw e;
         });
 
         changedParcels.forEach((item) => this.applyIncomingParcelChange(item.tracking, item, 'modified'));
 
-        if (this.settings.archiveSyncEnabled) {
-          const incomingMap = {};
-          changedArchive.forEach((it) => {
-            const t = (it.tracking || '').trim();
-            if (t && !it.deleted) incomingMap[t] = it;
-          });
-          if (Object.keys(incomingMap).length) {
-            const merged = this.mergeArchiveEntries(this.archive, incomingMap);
-            if (!this.archiveMapsEqual(merged, this.archive)) {
-              this.archive = merged;
-              this._archiveLocalDirty = true;
-            }
-          }
-        }
-
         // دفع التعديلات المحلية تزايديًا (سجل منفصل لكل طرد/عنصر)
         if (this._dirtyParcels && this._dirtyParcels.size) {
           firestoreSync.pushDirtyParcels(this._dirtyParcels, t => this.parcels.find(p => (p.tracking || '').trim() === t) || null);
-        }
-        if (this.settings.archiveSyncEnabled && this._dirtyArchive && this._dirtyArchive.size) {
-          firestoreSync.pushDirtyArchiveEntries(this._dirtyArchive, t => this.archive[t]);
         }
 
         // حفظ الإعدادات والمهام فقط (كتلة واحدة صغيرة لكل منهما - لا كتلة طرود/أرشيف)
@@ -5633,6 +5991,9 @@ const appMethods = {
           )
         ]);
 
+        if (this.settings.archiveSyncEnabled) {
+          await this.migrateLegacyLocalArchiveToCloud();
+        }
         this.syncStatus = saved ? "synced" : "error";
         this.syncLocalStorage();
       } else {
