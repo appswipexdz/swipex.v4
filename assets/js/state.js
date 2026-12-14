@@ -168,6 +168,9 @@ showYalidineMenu: false,
     notificationCheckInterval: null,
     _reminderSyncTimer: null,
     _reminderSyncSignature: null,
+    _archiveStorageReady: false,
+    _archiveStorageFailed: false,
+    _archiveLocalDirty: false,
     showNotificationHistory: false,
     toasts: [], // نظام الإشعارات المؤقتة
     statusList: [

@@ -308,16 +308,23 @@ const appOptions = {
             return (typeof window.appMethods !== 'undefined' && window.appMethods.editMunicipalitySuggestions) ? window.appMethods.editMunicipalitySuggestions.call(this) : [];
         },
         archiveList() {
-            return Object.entries(this.archive).map(([tracking, data]) => {
-                const events = (typeof window.appMethods !== 'undefined' && window.appMethods.getArchiveEvents) ? window.appMethods.getArchiveEvents.call(this, data) : [];
-                const latest = events.length ? events[0] : {};
-                return {
-                    tracking,
-                    events,
-                    ...latest,
-                };
-            }).filter(item => item.latest !== undefined || item.events.length > 0)
-            .sort((a, b) => new Date(b.lastUpdate || 0) - new Date(a.lastUpdate || 0));
+            return Object.entries(this.archive || {}).map(([tracking, data]) => {
+                const events = Array.isArray(data)
+                    ? data
+                    : (data && Array.isArray(data.events) ? data.events : (data ? [data] : []));
+                let latest = data && !Array.isArray(data) ? data.latest : null;
+                if (!latest) {
+                    latest = events.reduce((current, event) => {
+                        if (!current) return event;
+                        return new Date(event && event.lastUpdate || 0) > new Date(current.lastUpdate || 0)
+                            ? event
+                            : current;
+                    }, null);
+                }
+                if (!latest && events.length === 0) return null;
+                return { tracking, events, ...(latest || {}) };
+            }).filter(Boolean)
+                .sort((a, b) => new Date(b.lastUpdate || 0) - new Date(a.lastUpdate || 0));
         },
         archiveFilterContext() {
             let list = this.archiveList;
@@ -369,11 +376,12 @@ const appOptions = {
             return Array.from(set).sort((a, b) => a.localeCompare(b, "ar"));
         },
         archiveStatusOptions() {
+            const counts = new Map();
+            this.archiveFilterContext.forEach((item) => {
+                counts.set(item.status, (counts.get(item.status) || 0) + 1);
+            });
             return this.allStatuses
-                .map((status) => ({
-                    ...status,
-                    count: this.archiveFilterContext.filter((item) => item.status === status.name).length,
-                }))
+                .map((status) => ({ ...status, count: counts.get(status.name) || 0 }))
                 .filter((status) => status.count > 0);
         },
         _archivePhoneMap() {

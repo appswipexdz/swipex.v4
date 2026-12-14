@@ -1,15 +1,15 @@
 {
-  "version": "4.6.35",
-  "releasedAt": "2026-12-13",
+  "version": "4.6.36",
+  "releasedAt": "2026-12-14",
   "notes": {
     "ar": [
-      "تسريع فحص التذكيرات ومزامنتها."
+      "تسريع حفظ وعرض بيانات الأرشيف."
     ],
     "en": [
-      "Improved reminder checks and synchronization performance."
+      "Improved archive storage and rendering performance."
     ],
     "fr": [
-      "Optimisation de la vérification et de la synchronisation des rappels."
+      "Optimisation du stockage et de l’affichage des archives."
     ]
   }
 }
