@@ -536,6 +536,8 @@ const firestoreSync = {
             latest.receiver,
             latest.phone,
             latest.phone2,
+            String(latest.phone || '').replace(/\D/g, ''),
+            String(latest.phone2 || '').replace(/\D/g, ''),
             ...(Array.isArray(latest.subTrackings)
                 ? latest.subTrackings.map((item) => item && (item.tracking || item.pin))
                 : []),
@@ -595,8 +597,11 @@ const firestoreSync = {
             console.warn('تعذر تحميل بيانات فهرس الأرشيف؛ سيستمر التحميل دونها:', error);
         }
         let query = window.db.collection('users').doc(uid).collection('archive_v2');
-        const prefix = String(search || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ').split(' ')[0];
-        if (prefix.length >= 1 && index && index.version >= 2 && index.ready === true) {
+        const searchText = String(search || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+        const prefix = searchText.split(' ')[0];
+        const phoneDigits = searchText.replace(/[\s()+.-]/g, '');
+        const isPhoneSearch = /^\d{5,}$/.test(phoneDigits) && /^[\d\s()+.-]+$/.test(searchText);
+        if (isPhoneSearch) {
             query = query.where('searchPrefixes', 'array-contains', prefix);
         }
         query = query.orderBy('archiveSortAt', 'desc')

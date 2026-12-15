@@ -315,7 +315,9 @@ const appOptions = {
             let list = this.archiveList;
             const q = String(this.archiveSearch || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
             if (q) {
-                const terms = q.split(' ');
+                const phoneDigits = q.replace(/\D/g, '');
+                const isPhoneSearch = phoneDigits.length >= 5 && /^[\d\s()+.-]+$/.test(q);
+                const terms = isPhoneSearch ? [phoneDigits] : q.split(' ');
                 list = list.filter(item => {
                     return Array.isArray(item.searchPrefixes) && terms.every(term =>
                         item.searchPrefixes.some(prefix => String(prefix).startsWith(term))
