@@ -1,5 +1,3 @@
-const ARCHIVE_SEARCH_INDEX_VERSION = 2;
-
 const firestoreSync = {
     _saveTimeout: null,
     _debounceMs: 500,
@@ -578,59 +576,27 @@ const firestoreSync = {
         };
     },
 
-    async ensureArchiveSearchIndex() {
+    async loadArchiveIndexMetadata() {
         const uid = this.getUid();
         if (!uid || !window.db) throw new Error('لا يوجد اتصال بحساب Firestore');
         const root = window.db.collection('users').doc(uid);
         const markerRef = root.collection('_syncMeta').doc('archiveIndexV1');
         const marker = await markerRef.get();
-        if (marker.exists && marker.data().version === ARCHIVE_SEARCH_INDEX_VERSION && marker.data().ready === true) return marker.data();
-
-        const collection = root.collection('archive_v2');
-        const municipalities = new Set();
-        const tags = new Set();
-        let total = 0;
-        let cursor = null;
-        for (;;) {
-            let query = collection.orderBy(firebase.firestore.FieldPath.documentId()).limit(250);
-            if (cursor) query = query.startAfter(cursor);
-            const page = await query.get();
-            if (page.empty) break;
-
-            const batch = window.db.batch();
-            page.docs.forEach((document) => {
-                const entry = document.data();
-                const latest = this.getArchiveLatest(entry) || {};
-                const indexFields = this.getArchiveIndexFields(document.id, entry);
-                batch.set(document.ref, indexFields, { merge: true });
-                if (latest.municipality) municipalities.add(String(latest.municipality));
-                if (latest.tag) tags.add(String(latest.tag));
-                total += 1;
-            });
-            await batch.commit();
-            cursor = page.docs[page.docs.length - 1];
-            if (page.size < 250) break;
-        }
-
-        const index = {
-            version: ARCHIVE_SEARCH_INDEX_VERSION,
-            ready: true,
-            total,
-            municipalities: Array.from(municipalities).sort(),
-            tags: Array.from(tags).sort(),
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-        };
-        await markerRef.set(index, { merge: true });
-        return index;
+        return marker.exists ? marker.data() : null;
     },
 
     async loadArchivePage({ pageSize = 30, cursor = null, search = '' } = {}) {
         const uid = this.getUid();
         if (!uid || !window.db) return { items: [], cursor: null, hasMore: false, index: null };
-        const index = await this.ensureArchiveSearchIndex();
+        let index = null;
+        try {
+            index = await this.loadArchiveIndexMetadata();
+        } catch (error) {
+            console.warn('تعذر تحميل بيانات فهرس الأرشيف؛ سيستمر التحميل دونها:', error);
+        }
         let query = window.db.collection('users').doc(uid).collection('archive_v2');
         const prefix = String(search || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ').split(' ')[0];
-        if (prefix.length >= 1) {
+        if (prefix.length >= 1 && index && index.version >= 2 && index.ready === true) {
             query = query.where('searchPrefixes', 'array-contains', prefix);
         }
         query = query.orderBy('archiveSortAt', 'desc')

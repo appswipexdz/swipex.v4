@@ -1810,6 +1810,7 @@ const appMethods = {
 
   async loadArchivePage(reset = false) {
     if (this.archiveLoading && !reset) return;
+    const canLoadCloudArchive = navigator.onLine && firestoreSync.isAvailable();
     if (reset) {
       this.archivePageItems = [];
       this.archivePageCursor = null;
@@ -1832,7 +1833,7 @@ const appMethods = {
         this._archivePageSource = "outbox";
         const localMap = Object.fromEntries(page.records.map((record) => [record.tracking, record.entry]));
         let mergedMap = localMap;
-        if (this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()) {
+        if (canLoadCloudArchive) {
           try {
             const cloudItems = await firestoreSync.loadArchiveEntriesForTrackings(page.records.map((record) => record.tracking));
             const cloudMap = Object.fromEntries(cloudItems.map((item) => [item.tracking, item]));
@@ -1853,7 +1854,7 @@ const appMethods = {
           ? items
           : this.archivePageItems.concat(items.filter((item) => !existingTrackings.has(item.tracking)));
         this.archiveHasMore = page.hasMore ||
-          (this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable());
+          canLoadCloudArchive;
         this.archivePageCursor = { source: "outbox", cursor: this._archiveOutboxCursor };
         this.archiveIndexMeta = this.archiveIndexMeta || null;
         if (this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()) {
@@ -1861,7 +1862,7 @@ const appMethods = {
         }
       } else {
         this._archivePageSource = "cloud";
-        if (!this.settings.archiveSyncEnabled || !navigator.onLine || !firestoreSync.isAvailable()) {
+        if (!canLoadCloudArchive) {
           this.archiveHasMore = false;
           if (!this.archivePageItems.length) {
             this.archiveError = this.t("archive.connect_to_load");
@@ -1880,7 +1881,7 @@ const appMethods = {
           tracking: entry.tracking,
           ...((entry.latest && typeof entry.latest === "object") ? entry.latest : entry),
           events: Array.isArray(entry.events) ? entry.events : [],
-          searchPrefixes: entry.searchPrefixes || [],
+          searchPrefixes: firestoreSync.getArchiveSearchPrefixes(entry.tracking, entry),
           archiveSortAt: entry.archiveSortAt || 0,
         }));
         const existingTrackings = new Set(reset ? [] : this.archivePageItems.map((item) => item.tracking));
@@ -1893,7 +1894,9 @@ const appMethods = {
     } catch (error) {
       if (requestId === this.archiveRequestId) {
         console.error("تعذر تحميل صفحة الأرشيف:", error);
-        this.archiveError = this.t("archive.load_failed");
+        this.archiveError = error && error.code === "resource-exhausted"
+          ? this.t("archive.quota_exceeded")
+          : this.t("archive.load_failed");
         this.archiveHasMore = false;
       }
     } finally {
@@ -6280,13 +6283,18 @@ const appMethods = {
           throw e;
         });
 
-        // تحديث syncMeta خارج مهلة الحفظ قد يترك المؤشر عالقاً عند انقطاع الشبكة.
-        await Promise.race([
-          firestoreSync.updateSyncMeta(),
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error("SYNC_META_TIMEOUT")), 8000)
-          )
-        ]);
+        if (saved) {
+          let syncMetaTimer;
+          const metaUpdated = await Promise.race([
+            firestoreSync.updateSyncMeta(),
+            new Promise((resolve) => {
+              syncMetaTimer = setTimeout(() => resolve(false), 8000);
+            }),
+          ]).finally(() => clearTimeout(syncMetaTimer));
+          if (!metaUpdated) {
+            console.warn("تعذر تحديث مؤشر المزامنة؛ ستُسحب التغييرات مجدداً في المزامنة القادمة.");
+          }
+        }
 
         if (this.settings.archiveSyncEnabled) {
           await this.migrateLegacyLocalArchiveToCloud();

@@ -1,21 +1,30 @@
 {
-  "version": "4.6.40",
+  "version": "4.6.42",
   "releasedAt": "2026-12-15",
   "notes": {
     "ar": [
       "إصلاح حفظ الأرشيف عند استيراد طرود يوم جديد.",
       "إظهار سجلات الأرشيف المرتبطة بالطرود النشطة.",
-      "إضافة الملاحظات إلى البحث وإظهار بطاقات تحميل الأرشيف."
+      "إضافة الملاحظات إلى البحث وإظهار بطاقات تحميل الأرشيف.",
+      "منع إعادة بناء فهرس الأرشيف الكامل عند فتحه.",
+      "عدم اعتبار تعثر مؤشر المزامنة فشلاً لحفظ البيانات.",
+      "توضيح رسالة تجاوز حصة Firestore."
     ],
     "en": [
       "Fixed archive saving when importing parcels on a new day.",
       "Show cached archive history for active parcels.",
-      "Search archive notes and show loading cards."
+      "Search archive notes and show loading cards.",
+      "Avoid rebuilding the full archive index when opening it.",
+      "Do not fail data sync when updating its metadata times out.",
+      "Clarify the Firestore quota-exceeded message."
     ],
     "fr": [
       "Correction de l’archivage lors de l’import un nouveau jour.",
       "Affichage de l’historique d’archive des colis actifs.",
-      "Recherche dans les notes et affichage de cartes de chargement."
+      "Recherche dans les notes et affichage de cartes de chargement.",
+      "Évite de reconstruire tout l’index des archives à leur ouverture.",
+      "Une expiration du délai des métadonnées ne fait plus échouer la synchronisation.",
+      "Clarification du message de quota Firestore dépassé."
     ]
   }
 }
