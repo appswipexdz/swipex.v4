@@ -7,6 +7,7 @@ const LOCAL_DATA_KEY = "swipex_pro_v2";
 const LOCAL_ARCHIVE_KEY = "swipex_archive_v1";
 const ARCHIVE_OUTBOX_DB_NAME = "swipex-archive-outbox";
 const ARCHIVE_OUTBOX_STORE_NAME = "archiveEntries";
+const PARCEL_ARCHIVE_CACHE_STORE_NAME = "parcelArchiveCache";
 let archiveOutboxDbPromise = null;
 let legacyArchiveFallback = null;
 let legacyArchiveOutboxMigrationPromise = null;
@@ -17,7 +18,7 @@ function openArchiveOutboxDb() {
   }
   if (archiveOutboxDbPromise) return archiveOutboxDbPromise;
   archiveOutboxDbPromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(ARCHIVE_OUTBOX_DB_NAME, 2);
+    const request = indexedDB.open(ARCHIVE_OUTBOX_DB_NAME, 3);
     request.onupgradeneeded = () => {
       const database = request.result;
       if (!database.objectStoreNames.contains(ARCHIVE_OUTBOX_STORE_NAME)) {
@@ -32,6 +33,9 @@ function openArchiveOutboxDb() {
         if (!store.indexNames.contains("phoneSearch")) {
           store.createIndex("phoneSearch", "phones", { unique: false, multiEntry: true });
         }
+      }
+      if (!database.objectStoreNames.contains(PARCEL_ARCHIVE_CACHE_STORE_NAME)) {
+        database.createObjectStore(PARCEL_ARCHIVE_CACHE_STORE_NAME, { keyPath: "tracking" });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -91,13 +95,29 @@ function mergeArchiveOutboxRecord(existing, incoming) {
 function writeArchiveOutboxEntries(entries) {
   return openArchiveOutboxDb().then(async (database) => {
     for (let offset = 0; offset < entries.length; offset += 400) {
+      let safeEntries;
+      try {
+        safeEntries = entries.slice(offset, offset + 400)
+          .map((entry) => JSON.parse(JSON.stringify(entry)));
+      } catch (error) {
+        const serializationError = new Error("تعذر تحويل بيانات الأرشيف إلى سجل محلي قابل للحفظ");
+        serializationError.cause = error;
+        throw serializationError;
+      }
       await new Promise((resolve, reject) => {
         const transaction = database.transaction(ARCHIVE_OUTBOX_STORE_NAME, "readwrite");
         const store = transaction.objectStore(ARCHIVE_OUTBOX_STORE_NAME);
-        entries.slice(offset, offset + 400).forEach((incoming) => {
+        let callbackError = null;
+        safeEntries.forEach((incoming) => {
           const request = store.get(incoming.tracking);
           request.onsuccess = () => {
-            store.put(mergeArchiveOutboxRecord(request.result, incoming));
+            try {
+              store.put(mergeArchiveOutboxRecord(request.result, incoming));
+            } catch (error) {
+              callbackError = error;
+              console.error("تعذر إدراج سجل الأرشيف المحلي:", error);
+              transaction.abort();
+            }
           };
         });
         transaction.oncomplete = () => resolve();
@@ -198,6 +218,85 @@ function countArchiveOutboxEntries() {
     const request = transaction.objectStore(ARCHIVE_OUTBOX_STORE_NAME).count();
     request.onsuccess = () => resolve(request.result || 0);
     request.onerror = () => reject(request.error || new Error("تعذر إحصاء الأرشيف المحلي"));
+  }));
+}
+
+function writeParcelArchiveCacheEntries(entries) {
+  const safeEntries = entries.map((entry) => JSON.parse(JSON.stringify(entry)));
+  return openArchiveOutboxDb().then(async (database) => {
+    for (let offset = 0; offset < safeEntries.length; offset += 300) {
+      await new Promise((resolve, reject) => {
+        const transaction = database.transaction(PARCEL_ARCHIVE_CACHE_STORE_NAME, "readwrite");
+        const store = transaction.objectStore(PARCEL_ARCHIVE_CACHE_STORE_NAME);
+        let callbackError = null;
+        safeEntries.slice(offset, offset + 300).forEach((incoming) => {
+          const request = store.get(incoming.tracking);
+          request.onsuccess = () => {
+            try {
+              const existing = request.result;
+              const merged = mergeArchiveOutboxRecord(existing, incoming);
+              merged.owners = Array.from(new Set([
+                ...((existing && existing.owners) || []),
+                ...((incoming && incoming.owners) || []),
+              ]));
+              store.put(merged);
+            } catch (error) {
+              callbackError = error;
+              transaction.abort();
+            }
+          };
+        });
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(callbackError || transaction.error || new Error("تعذر حفظ سجل الأرشيف المرتبط محلياً"));
+        transaction.onabort = () => reject(callbackError || transaction.error || new Error("أُلغيت معاملة حفظ سجل الأرشيف المرتبط"));
+      });
+    }
+  });
+}
+
+function readParcelArchiveCache(predicate) {
+  return openArchiveOutboxDb().then((database) => new Promise((resolve, reject) => {
+    const transaction = database.transaction(PARCEL_ARCHIVE_CACHE_STORE_NAME, "readonly");
+    const request = transaction.objectStore(PARCEL_ARCHIVE_CACHE_STORE_NAME).openCursor();
+    const records = [];
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      if (predicate(cursor.value)) records.push(cursor.value);
+      cursor.continue();
+    };
+    transaction.oncomplete = () => resolve(records);
+    transaction.onerror = () => reject(transaction.error || new Error("تعذر قراءة ذاكرة الأرشيف المرتبط"));
+  }));
+}
+
+function clearParcelArchiveCache() {
+  return openArchiveOutboxDb().then((database) => new Promise((resolve, reject) => {
+    const transaction = database.transaction(PARCEL_ARCHIVE_CACHE_STORE_NAME, "readwrite");
+    transaction.objectStore(PARCEL_ARCHIVE_CACHE_STORE_NAME).clear();
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("تعذر تنظيف ذاكرة الأرشيف المرتبط"));
+    transaction.onabort = () => reject(transaction.error || new Error("أُلغيت معاملة تنظيف ذاكرة الأرشيف المرتبط"));
+  }));
+}
+
+function pruneParcelArchiveCache(activeTrackings) {
+  const active = new Set(activeTrackings);
+  return openArchiveOutboxDb().then((database) => new Promise((resolve, reject) => {
+    const transaction = database.transaction(PARCEL_ARCHIVE_CACHE_STORE_NAME, "readwrite");
+    const store = transaction.objectStore(PARCEL_ARCHIVE_CACHE_STORE_NAME);
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const record = cursor.value;
+      const owners = (record.owners || []).filter((owner) => active.has(owner));
+      if (!owners.length) cursor.delete();
+      else if (owners.length !== record.owners.length) cursor.update({ ...record, owners });
+      cursor.continue();
+    };
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("تعذر تنظيف روابط الأرشيف المحلي"));
   }));
 }
 
@@ -1520,6 +1619,149 @@ const appMethods = {
     this.archivePendingEvents = pending.records;
   },
 
+  async loadArchiveCandidatesForParcels(parcels, { includeCloudPhone = true } = {}) {
+    await this.migrateLegacyLocalArchiveToOutbox();
+    const trackings = Array.from(new Set(parcels.map((parcel) => (parcel.tracking || "").trim()).filter(Boolean)));
+    const trackingSet = new Set(trackings);
+    const phones = Array.from(new Set(parcels.flatMap((parcel) => [parcel.phone, parcel.phone2]).filter(Boolean).map(String)));
+    const phoneSet = new Set(phones);
+
+    const [pendingByTracking, pendingByPhone, cachedRecords] = await Promise.all([
+      readArchiveOutboxEntries(trackings),
+      readArchiveOutboxByPhones(phones),
+      readParcelArchiveCache((record) =>
+        (record.owners || []).some((owner) => trackingSet.has(owner)) ||
+        (record.phones || []).some((phone) => phoneSet.has(String(phone))),
+      ),
+    ]);
+
+    const cloudByTracking = this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()
+      ? await firestoreSync.loadArchiveEntriesForTrackings(trackings)
+      : [];
+    let cloudByPhone = [];
+    if (includeCloudPhone && phones.length && this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()) {
+      try {
+        cloudByPhone = await firestoreSync.findArchivesByPhone(phones);
+      } catch (error) {
+        console.error("تعذر تحميل سجلات العملاء المرتبطة من السحابة:", error);
+        this.showToast(this.t("customer_history.cache_refresh_failed"), "warning");
+      }
+    }
+
+    const archiveMaps = [
+      this.getLegacyLocalArchiveEntries(trackings),
+      Object.fromEntries(pendingByTracking.map((record) => [record.tracking, record.entry])),
+      Object.fromEntries(pendingByPhone.map((record) => [record.tracking, record.entry])),
+      Object.fromEntries(cachedRecords.map((record) => [record.tracking, record.entry])),
+      Object.fromEntries(cloudByTracking.map((record) => [record.tracking, record])),
+      Object.fromEntries(cloudByPhone.map((record) => [record.tracking, record])),
+    ];
+    return archiveMaps.reduce((merged, current) => this.mergeArchiveEntries(merged, current), {});
+  },
+
+  async cacheArchiveHistoryForParcels(parcels, archiveCandidates, { includeCloudPhone = true } = {}) {
+    const validParcels = parcels.filter((parcel) => (parcel.tracking || "").trim());
+    if (!validParcels.length) return;
+    let candidates = archiveCandidates || await this.loadArchiveCandidatesForParcels(validParcels);
+    if (archiveCandidates && includeCloudPhone) {
+      const phones = Array.from(new Set(validParcels.flatMap((parcel) => [parcel.phone, parcel.phone2]).filter(Boolean).map(String)));
+      if (phones.length && this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()) {
+        try {
+          const cloudByPhone = await firestoreSync.findArchivesByPhone(phones);
+          candidates = this.mergeArchiveEntries(
+            candidates,
+            Object.fromEntries(cloudByPhone.map((record) => [record.tracking, record])),
+          );
+        } catch (error) {
+          console.error("تعذر تحميل سجلات العملاء المرتبطة من السحابة:", error);
+          this.showToast(this.t("customer_history.cache_refresh_failed"), "warning");
+        }
+      }
+    }
+    const candidatesByTracking = new Map();
+    const candidatesByPhone = new Map();
+    Object.entries(candidates).forEach(([tracking, entry]) => {
+      const events = this.getArchiveEvents(entry);
+      if (!events.length) return;
+      const candidate = { tracking, entry: { events, latest: events[0] } };
+      candidatesByTracking.set(tracking, candidate);
+      [events[0].phone, events[0].phone2].filter(Boolean).forEach((phone) => {
+        const key = String(phone);
+        if (!candidatesByPhone.has(key)) candidatesByPhone.set(key, []);
+        candidatesByPhone.get(key).push(candidate);
+      });
+    });
+
+    const linkedEntries = new Map();
+    const linkToOwner = (candidate, owner) => {
+      const cached = linkedEntries.get(candidate.tracking) || {
+        tracking: candidate.tracking,
+        entry: candidate.entry,
+        owners: [],
+      };
+      if (!cached.owners.includes(owner)) cached.owners.push(owner);
+      linkedEntries.set(candidate.tracking, cached);
+    };
+
+    validParcels.forEach((parcel) => {
+      const owner = parcel.tracking.trim();
+      const ownHistory = candidatesByTracking.get(owner);
+      if (ownHistory) linkToOwner(ownHistory, owner);
+      const relatedTrackings = new Set();
+      [parcel.phone, parcel.phone2].filter(Boolean).forEach((phone) => {
+        (candidatesByPhone.get(String(phone)) || []).forEach((candidate) => {
+          if (candidate.tracking !== owner) relatedTrackings.add(candidate.tracking);
+        });
+      });
+      relatedTrackings.forEach((tracking) => linkToOwner(candidatesByTracking.get(tracking), owner));
+    });
+
+    if (linkedEntries.size) {
+      await writeParcelArchiveCacheEntries(Array.from(linkedEntries.values()));
+    }
+    await this.refreshParcelArchiveIndicators();
+  },
+
+  async refreshParcelArchiveIndicators() {
+    const parcels = this.parcels || [];
+    const ownerTrackings = new Set(parcels.map((parcel) => (parcel.tracking || "").trim()).filter(Boolean));
+    const records = await readParcelArchiveCache((record) =>
+      (record.owners || []).some((owner) => ownerTrackings.has(owner)),
+    );
+    const recordsByOwner = new Map();
+    records.forEach((record) => {
+      (record.owners || []).forEach((owner) => {
+        if (!ownerTrackings.has(owner)) return;
+        if (!recordsByOwner.has(owner)) recordsByOwner.set(owner, []);
+        recordsByOwner.get(owner).push(record);
+      });
+    });
+    const indicators = {};
+    parcels.forEach((parcel) => {
+      const tracking = (parcel.tracking || "").trim();
+      if (!tracking) return;
+      const linked = recordsByOwner.get(tracking) || [];
+      const customerTrackings = new Set(linked
+        .filter((record) => record.tracking !== tracking)
+        .map((record) => record.tracking));
+      const ownRecord = linked.find((record) => record.tracking === tracking);
+      const ownEvents = ownRecord ? this.getArchiveEvents(ownRecord.entry) : [];
+      const parcelEvents = Array.isArray(parcel.history) ? parcel.history : [];
+      indicators[tracking] = {
+        customerCount: customerTrackings.size,
+        historyCount: Math.max(ownEvents.length, parcelEvents.length),
+      };
+    });
+    this.archiveIndicators = indicators;
+  },
+
+  async pruneParcelArchiveCacheToActive() {
+    await pruneParcelArchiveCache(
+      (this.parcels || []).map((parcel) => (parcel.tracking || "").trim()).filter(Boolean),
+    );
+    await this.refreshParcelArchiveIndicators();
+  },
+
   getLegacyLocalArchiveEntries(trackings) {
     const raw = localStorage.getItem(LOCAL_ARCHIVE_KEY);
     if (!raw) return {};
@@ -1806,6 +2048,10 @@ const appMethods = {
     if (canPersistLocalSnapshot) {
       this.persistLocalSnapshot();
     }
+    this.pruneParcelArchiveCacheToActive().catch((error) => {
+      console.error("تعذر تحميل مؤشرات سجل الأرشيف المحلي:", error);
+      this.showToast(this.t("customer_history.cache_refresh_failed"), "warning");
+    });
 
     this._settingsSnapshot = JSON.stringify(this.settings);
     this._settingsChangedKeys = [];
@@ -2106,6 +2352,15 @@ const appMethods = {
           this.migrateLegacyLocalArchiveToCloud().catch((error) => {
             console.error("تعذر ترحيل الأرشيف المحلي إلى السحابة:", error);
           });
+        }
+        try {
+          await pruneParcelArchiveCache(
+            this.parcels.map((parcel) => (parcel.tracking || "").trim()).filter(Boolean),
+          );
+          await this.refreshParcelArchiveIndicators();
+        } catch (cacheError) {
+          console.error("تعذر تحديث ذاكرة مؤشرات الأرشيف:", cacheError);
+          this.showToast(this.t("customer_history.cache_refresh_failed"), "warning");
         }
         this.initialSyncProgress = null;
         this.syncStatus = loaded ? "synced" : "idle";
@@ -2575,12 +2830,17 @@ const appMethods = {
       };
       event.eventId = archiveOutboxEventId(tracking, event);
       const current = records.get(tracking);
-      const events = current ? current.entry.events.concat(event) : [event];
-      events.sort((left, right) => new Date(right.lastUpdate) - new Date(left.lastUpdate));
+      const previousEvents = current
+        ? current.entry.events
+        : (Array.isArray(p.history) ? p.history : []);
+      const mergedEntry = mergeArchiveOutboxRecord(
+        { tracking, entry: { events: previousEvents } },
+        { tracking, entry: { events: [event] } },
+      ).entry;
       records.set(tracking, {
         tracking,
-        entry: { events, latest: events[0] },
-        archiveSortAt: new Date(events[0].lastUpdate).getTime(),
+        entry: mergedEntry,
+        archiveSortAt: new Date(mergedEntry.latest.lastUpdate || mergedEntry.latest.statusUpdatedAt || 0).getTime() || 0,
       });
     });
     try {
@@ -2589,6 +2849,13 @@ const appMethods = {
       console.error("تعذر حفظ الأرشيف محلياً:", error);
       this.showToast(this.t("archive.local_save_failed"), "error", 8000);
       throw error;
+    }
+    try {
+      await clearParcelArchiveCache();
+      this.archiveIndicators = {};
+    } catch (error) {
+      console.error("تعذر تنظيف ذاكرة السجلات المرتبطة بعد الأرشفة:", error);
+      this.showToast(this.t("customer_history.cache_cleanup_failed"), "warning");
     }
     if (this._dirtyParcels) records.forEach((record) => this._dirtyParcels.add(record.tracking));
     this.syncPendingArchiveOutbox();
@@ -2894,22 +3161,10 @@ const appMethods = {
       if (t) existingMap.set(t, p);
     });
 
-    const importTrackings = Array.from(new Set(newParcels.map((parcel) => (parcel.tracking || "").trim()).filter(Boolean)));
-    const [outboxItems, cloudArchiveItems] = await Promise.all([
-      readArchiveOutboxEntries(importTrackings),
-      this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()
-        ? firestoreSync.loadArchiveEntriesForTrackings(importTrackings)
-        : Promise.resolve([]),
-    ]);
-    const knownArchive = this.mergeArchiveEntries(
-      this.mergeArchiveEntries(
-        this.getLegacyLocalArchiveEntries(importTrackings),
-        Object.fromEntries(outboxItems.map((record) => [record.tracking, record.entry])),
-      ),
-      Object.fromEntries(cloudArchiveItems.map((item) => [item.tracking, item])),
-    );
+    const knownArchive = await this.loadArchiveCandidatesForParcels(newParcels, { includeCloudPhone: false });
 
     const processedParcels = [...this.parcels];
+    const newlyAddedParcels = [];
 
     newParcels.forEach((newParcel) => {
       const tracking = (newParcel.tracking || "").trim();
@@ -2960,6 +3215,7 @@ const appMethods = {
         merged.updatedAt = new Date().toISOString();
         this.markParcelDirty(merged);
         processedParcels.push(this.normalizeParcelRecord(merged));
+        newlyAddedParcels.push(processedParcels[processedParcels.length - 1]);
         stats.updated++;
       } else {
         const created = {
@@ -2975,6 +3231,7 @@ const appMethods = {
         created.updatedAt = new Date().toISOString();
         this.markParcelDirty(created);
         processedParcels.push(this.normalizeParcelRecord(created));
+        newlyAddedParcels.push(processedParcels[processedParcels.length - 1]);
         stats.new++;
       }
 
@@ -2984,6 +3241,10 @@ const appMethods = {
     this.parcels = processedParcels.map((parcel) =>
       this.normalizeParcelRecord(parcel),
     );
+    this.cacheArchiveHistoryForParcels(newlyAddedParcels, knownArchive).catch((error) => {
+      console.error("تعذر حفظ سجل الأرشيف المرتبط محلياً:", error);
+      this.showToast(this.t("customer_history.cache_save_failed"), "warning");
+    });
     this.reassignParcelSortOrder();
     this.detectDuplicates();
 
@@ -3013,6 +3274,21 @@ const appMethods = {
   },
 
   // ========== Customer History (سجل العميل) ==========
+  getCustomerHistoryCount(parcel) {
+    const tracking = parcel && (parcel.tracking || "").trim();
+    return tracking && this.archiveIndicators[tracking]
+      ? this.archiveIndicators[tracking].customerCount
+      : 0;
+  },
+
+  getParcelHistoryCount(parcel) {
+    const tracking = parcel && (parcel.tracking || "").trim();
+    if (!tracking) return 0;
+    const indicator = this.archiveIndicators[tracking];
+    if (indicator) return indicator.historyCount;
+    return Array.isArray(parcel.history) ? parcel.history.length : 0;
+  },
+
   async openCustomerHistory(parcel) {
     if (!parcel) return;
     const tracking = (parcel.tracking || '').trim();
@@ -3024,28 +3300,27 @@ const appMethods = {
     this.showCustomerHistory = true;
 
     try {
-      const [localRecords, cloudRecords] = await Promise.all([
+      const [cachedRecords, pendingRecords] = await Promise.all([
+        readParcelArchiveCache((record) => (record.owners || []).includes(tracking)),
         readArchiveOutboxByPhones(phones),
-        this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()
-          ? firestoreSync.findArchivesByPhone(phones, tracking)
-          : Promise.resolve([]),
       ]);
-      const localMap = Object.fromEntries(localRecords.map((record) => [record.tracking, record.entry]));
-      let legacyMap = {};
-      const rawLegacy = localStorage.getItem(LOCAL_ARCHIVE_KEY);
-      if (rawLegacy) {
-        const legacy = JSON.parse(rawLegacy);
-        const phoneSet = new Set(phones);
-        legacyMap = Object.fromEntries(Object.entries(legacy).filter(([, entry]) => {
-          const latest = this.getArchiveEvents(entry)[0] || {};
-          return phoneSet.has(String(latest.phone || '')) || phoneSet.has(String(latest.phone2 || ''));
-        }));
-      }
-      const cloudMap = Object.fromEntries(cloudRecords.map((item) => [item.tracking, item]));
-      const merged = this.mergeArchiveEntries(
-        this.mergeArchiveEntries(legacyMap, localMap),
-        cloudMap,
+      let merged = this.mergeArchiveEntries(
+        Object.fromEntries(cachedRecords.map((record) => [record.tracking, record.entry])),
+        Object.fromEntries(pendingRecords.map((record) => [record.tracking, record.entry])),
       );
+      if (this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()) {
+        try {
+          const cloudRecords = await firestoreSync.findArchivesByPhone(phones, tracking);
+          merged = this.mergeArchiveEntries(
+            merged,
+            Object.fromEntries(cloudRecords.map((item) => [item.tracking, item])),
+          );
+          await this.cacheArchiveHistoryForParcels([parcel], merged, { includeCloudPhone: false });
+        } catch (error) {
+          console.error("تعذر تحديث سجل العميل من السحابة:", error);
+          this.showToast(this.t("customer_history.cache_refresh_failed"), "warning");
+        }
+      }
       const results = Object.entries(merged)
         .filter(([itemTracking]) => itemTracking !== tracking)
         .map(([itemTracking, data]) => {
@@ -3127,19 +3402,26 @@ const appMethods = {
       : null;
     if (!archivedData && tracking) {
       try {
-        const [localRecords, cloudItems] = await Promise.all([
+        await this.migrateLegacyLocalArchiveToOutbox();
+        const [cacheRecords, localRecords, cloudItems] = await Promise.all([
+          readParcelArchiveCache((record) =>
+            record.tracking === tracking && (record.owners || []).includes(tracking),
+          ),
           readArchiveOutboxEntries([tracking]),
           this.settings.archiveSyncEnabled && navigator.onLine && firestoreSync.isAvailable()
             ? firestoreSync.loadArchiveEntriesForTrackings([tracking])
             : Promise.resolve([]),
         ]);
+        const cacheMap = Object.fromEntries(cacheRecords.map((record) => [record.tracking, record.entry]));
         const localMap = Object.fromEntries(localRecords.map((record) => [record.tracking, record.entry]));
-        const legacyMap = this.getLegacyLocalArchiveEntries([tracking]);
         const cloudMap = Object.fromEntries(cloudItems.map((item) => [item.tracking, item]));
         archivedData = this.mergeArchiveEntries(
-          this.mergeArchiveEntries(legacyMap, localMap),
+          this.mergeArchiveEntries(cacheMap, localMap),
           cloudMap,
         )[tracking] || null;
+        if (archivedData && cloudItems.length) {
+          await this.cacheArchiveHistoryForParcels([parcel], { [tracking]: archivedData }, { includeCloudPhone: false });
+        }
       } catch (error) {
         console.error("تعذر تحميل سجل الطرد:", error);
         this.showToast(this.t("archive.load_failed"), "error");
@@ -3161,10 +3443,7 @@ const appMethods = {
   },
 
   hasArchiveHistory(parcel) {
-    if (!parcel) return false;
-    if (parcel.history && Array.isArray(parcel.history) && parcel.history.length > 0) return true;
-    const tracking = (parcel.tracking || "").trim();
-    return !!tracking;
+    return this.getParcelHistoryCount(parcel) > 0;
   },
 
   formatDate(isoString) {
@@ -3366,6 +3645,10 @@ const appMethods = {
       this.parcels = this.parcels.filter((parcel) => !selected.has(parcel.id));
       this.saveData();
       this.detectDuplicates();
+      this.pruneParcelArchiveCacheToActive().catch((error) => {
+        console.error("تعذر تنظيف سجلات الطرود المحذوفة من الذاكرة المحلية:", error);
+        this.showToast(this.t("customer_history.cache_cleanup_failed"), "warning");
+      });
       this.showToast(this.t('selection.deleted', { count: deleted.length }), 'success');
     }
     this.cancelDeleteConfirm();
@@ -4281,6 +4564,10 @@ const appMethods = {
       this.parcels = this.parcels.filter((p) => p.id !== this.deleteConfirmId);
       this.saveData([this.deleteConfirmId]);
       this.detectDuplicates();
+      this.pruneParcelArchiveCacheToActive().catch((error) => {
+        console.error("تعذر تنظيف سجل الطرد المحذوف من الذاكرة المحلية:", error);
+        this.showToast(this.t("customer_history.cache_cleanup_failed"), "warning");
+      });
     }
     this.showDeleteConfirm = false;
     this.deleteConfirmId = null;
@@ -4455,7 +4742,7 @@ const appMethods = {
     return munis.filter((m) => m.toLowerCase().includes(search));
   },
 
-  addManualParcel() {
+  async addManualParcel() {
     this.parcels.forEach((p) => (p.expanded = false));
     const newP = {
       id: Date.now(),
@@ -4495,6 +4782,12 @@ const appMethods = {
       openingAllowed: null,
       location: this.createEmptyLocation(),
     };
+    try {
+      await this.cacheArchiveHistoryForParcels([newP]);
+    } catch (error) {
+      console.error("تعذر تحميل سجل الأرشيف المرتبط بالطرد الجديد:", error);
+      this.showToast(this.t("customer_history.cache_refresh_failed"), "warning");
+    }
     // إعادة تهيئة Sortable بعد إضافة طرد جديد
     this.$nextTick(() => {
       this.initSortable();
@@ -4516,6 +4809,10 @@ const appMethods = {
     
     // حفظ البيانات دون حذف الأرشيف والإعدادات
     this.saveData();
+    this.pruneParcelArchiveCacheToActive().catch((error) => {
+      console.error("تعذر تنظيف سجلات الطرود المحذوفة من الذاكرة المحلية:", error);
+      this.showToast(this.t("customer_history.cache_cleanup_failed"), "warning");
+    });
     this.showClearDataConfirm = false;
 
     // إعادة تهيئة Sortable بعد الحذف

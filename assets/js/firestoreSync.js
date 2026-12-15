@@ -1,3 +1,5 @@
+const ARCHIVE_SEARCH_INDEX_VERSION = 2;
+
 const firestoreSync = {
     _saveTimeout: null,
     _debounceMs: 500,
@@ -548,8 +550,22 @@ const firestoreSync = {
                 for (let length = 1; length <= Math.min(part.length, 32); length += 1) {
                     prefixes.add(part.slice(0, length));
                 }
+                prefixes.add(part);
             });
         });
+        String(latest.notes || '')
+            .trim()
+            .toLocaleLowerCase()
+            .replace(/\s+/g, ' ')
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 256)
+            .forEach((word) => {
+                for (let length = 1; length <= Math.min(word.length, 32); length += 1) {
+                    prefixes.add(word.slice(0, length));
+                }
+                prefixes.add(word);
+            });
         return Array.from(prefixes);
     },
 
@@ -568,7 +584,7 @@ const firestoreSync = {
         const root = window.db.collection('users').doc(uid);
         const markerRef = root.collection('_syncMeta').doc('archiveIndexV1');
         const marker = await markerRef.get();
-        if (marker.exists && marker.data().version === 1 && marker.data().ready === true) return marker.data();
+        if (marker.exists && marker.data().version === ARCHIVE_SEARCH_INDEX_VERSION && marker.data().ready === true) return marker.data();
 
         const collection = root.collection('archive_v2');
         const municipalities = new Set();
@@ -597,7 +613,7 @@ const firestoreSync = {
         }
 
         const index = {
-            version: 1,
+            version: ARCHIVE_SEARCH_INDEX_VERSION,
             ready: true,
             total,
             municipalities: Array.from(municipalities).sort(),
@@ -613,7 +629,7 @@ const firestoreSync = {
         if (!uid || !window.db) return { items: [], cursor: null, hasMore: false, index: null };
         const index = await this.ensureArchiveSearchIndex();
         let query = window.db.collection('users').doc(uid).collection('archive_v2');
-        const prefix = String(search || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+        const prefix = String(search || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ').split(' ')[0];
         if (prefix.length >= 1) {
             query = query.where('searchPrefixes', 'array-contains', prefix);
         }
@@ -695,12 +711,11 @@ const firestoreSync = {
 
             const latest = this.getArchiveLatest({ events: [event] }) || {};
             const metadata = {};
-            metadata.version = 1;
             if (latest.municipality) {
                 metadata.municipalities = firebase.firestore.FieldValue.arrayUnion(String(latest.municipality));
             }
             if (latest.tag) metadata.tags = firebase.firestore.FieldValue.arrayUnion(String(latest.tag));
-            await latestRef.set(metadata, { merge: true });
+            if (Object.keys(metadata).length) await latestRef.set(metadata, { merge: true });
             return true;
         } catch (error) {
             console.error('firestoreSync.appendArchiveEvent:', error);
@@ -713,13 +728,17 @@ const firestoreSync = {
         if (!uid || !window.db) return [];
         const collection = window.db.collection('users').doc(uid).collection('archive_v2');
         const seen = new Map();
-        for (const phone of Array.from(new Set((phones || []).filter(Boolean)))) {
-            for (const field of ['latest.phone', 'latest.phone2']) {
+        const uniquePhones = Array.from(new Set((phones || []).filter(Boolean).map(String)));
+        for (const field of ['latest.phone', 'latest.phone2']) {
+            for (let offset = 0; offset < uniquePhones.length; offset += 10) {
+                const phoneChunk = uniquePhones.slice(offset, offset + 10);
                 let cursor = null;
                 for (;;) {
-                    let query = collection.where(field, '==', phone)
-                        .orderBy(firebase.firestore.FieldPath.documentId())
-                        .limit(100);
+                    let query = collection.where(
+                        field,
+                        phoneChunk.length === 1 ? '==' : 'in',
+                        phoneChunk.length === 1 ? phoneChunk[0] : phoneChunk,
+                    ).orderBy(firebase.firestore.FieldPath.documentId()).limit(100);
                     if (cursor) query = query.startAfter(cursor);
                     const snapshot = await query.get();
                     snapshot.docs.forEach((document) => {
@@ -761,12 +780,12 @@ const firestoreSync = {
                 this.getArchiveLatest(entry)?.municipality).filter(Boolean).map(String)));
             const tags = Array.from(new Set(entries.map(({ entry }) =>
                 this.getArchiveLatest(entry)?.tag).filter(Boolean).map(String)));
-            const metadata = { version: 1 };
+            const metadata = {};
             if (municipalities.length) {
                 metadata.municipalities = firebase.firestore.FieldValue.arrayUnion(...municipalities);
             }
             if (tags.length) metadata.tags = firebase.firestore.FieldValue.arrayUnion(...tags);
-            await metadataRef.set(metadata, { merge: true });
+            if (Object.keys(metadata).length) await metadataRef.set(metadata, { merge: true });
             return true;
         } catch (error) {
             console.error('firestoreSync.writeArchiveEntries:', error);

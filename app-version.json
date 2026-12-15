@@ -1,15 +1,21 @@
 {
-  "version": "4.6.37",
-  "releasedAt": "2026-12-14",
+  "version": "4.6.40",
+  "releasedAt": "2026-12-15",
   "notes": {
     "ar": [
-      "تحميل الأرشيف على دفعات وحفظه محلياً بأمان."
+      "إصلاح حفظ الأرشيف عند استيراد طرود يوم جديد.",
+      "إظهار سجلات الأرشيف المرتبطة بالطرود النشطة.",
+      "إضافة الملاحظات إلى البحث وإظهار بطاقات تحميل الأرشيف."
     ],
     "en": [
-      "Load archive records in pages and safely queue offline archiving."
+      "Fixed archive saving when importing parcels on a new day.",
+      "Show cached archive history for active parcels.",
+      "Search archive notes and show loading cards."
     ],
     "fr": [
-      "Chargement paginé et archivage hors ligne sécurisé."
+      "Correction de l’archivage lors de l’import un nouveau jour.",
+      "Affichage de l’historique d’archive des colis actifs.",
+      "Recherche dans les notes et affichage de cartes de chargement."
     ]
   }
 }

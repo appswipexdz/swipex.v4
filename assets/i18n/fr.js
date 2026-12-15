@@ -211,6 +211,9 @@ window.i18n_fr = {
     "customer_history.empty": "Aucun historique pour ce client",
     "customer_history.loading": "Chargement de l'historique client...",
     "customer_history.load_failed": "Impossible de charger l'historique client.",
+    "customer_history.cache_refresh_failed": "Impossible d'actualiser l'historique localement ; il sera disponible en ligne.",
+    "customer_history.cache_save_failed": "Impossible d'enregistrer l'historique local ; vérifiez l'espace disponible.",
+    "customer_history.cache_cleanup_failed": "Impossible de nettoyer le cache local de l'historique client.",
     "customer_history.copy_details": "Copier l'étiquette et la note vers ce colis",
     "customer_history.summary": "Résumé",
     "customer_history.total": "Total",
@@ -993,7 +996,7 @@ window.i18n_fr = {
     "login.error_cancelled": "Demande de connexion annulée",
     // ============ Archives ============
     "archive.title": "Archives",
-    "archive.search_placeholder": "Rechercher par début de suivi, destinataire ou téléphone...",
+    "archive.search_placeholder": "Rechercher par suivi, destinataire, téléphone ou note...",
     "archive.all_statuses": "Tous les statuts",
     "archive.show_more": "Afficher plus",
     "archive.empty": "Aucune archive",

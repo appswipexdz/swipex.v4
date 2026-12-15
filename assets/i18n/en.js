@@ -211,6 +211,9 @@ window.i18n_en = {
     "customer_history.empty": "No prior history for this customer",
     "customer_history.loading": "Loading customer history...",
     "customer_history.load_failed": "Could not load customer history.",
+    "customer_history.cache_refresh_failed": "Could not refresh customer history locally; it will be available when connected.",
+    "customer_history.cache_save_failed": "Could not save customer history locally; check available storage.",
+    "customer_history.cache_cleanup_failed": "Could not clear the local customer-history cache.",
     "customer_history.copy_details": "Copy tag and note to this parcel",
     "customer_history.summary": "Summary",
     "customer_history.total": "Total",
@@ -993,7 +996,7 @@ window.i18n_en = {
     "login.error_cancelled": "Sign-in request cancelled",
     // ============ Archive ============
     "archive.title": "Archive",
-    "archive.search_placeholder": "Search by tracking, receiver, or phone prefix...",
+    "archive.search_placeholder": "Search tracking, receiver, phone, or notes...",
     "archive.all_statuses": "All statuses",
     "archive.show_more": "Show more",
     "archive.empty": "No archived records",

@@ -192,9 +192,24 @@
                     </button>
                 </div>
                 <div v-else-if="archiveLoading && archivePageItems.length === 0"
-                    class="text-center py-16 text-gray-500 dark:text-gray-400">
-                    <div class="spinner mx-auto mb-4"></div>
-                    <p>{{ t('archive.loading') }}</p>
+                    class="space-y-3" role="status" :aria-label="t('common.loading')" aria-busy="true">
+                    <div v-for="index in 4" :key="'archive-skeleton-' + index" class="parcel-skeleton-card"
+                        aria-hidden="true">
+                        <div class="parcel-skeleton-row">
+                            <span class="parcel-skeleton-block parcel-skeleton-type"></span>
+                            <span class="parcel-skeleton-block parcel-skeleton-tracking"></span>
+                            <span class="parcel-skeleton-block parcel-skeleton-location"></span>
+                        </div>
+                        <div class="parcel-skeleton-body">
+                            <span class="parcel-skeleton-block parcel-skeleton-name"></span>
+                            <span class="parcel-skeleton-block parcel-skeleton-detail"></span>
+                            <span class="parcel-skeleton-block parcel-skeleton-detail parcel-skeleton-detail-short"></span>
+                        </div>
+                        <div class="parcel-skeleton-footer">
+                            <span class="parcel-skeleton-block parcel-skeleton-status"></span>
+                            <span class="parcel-skeleton-block parcel-skeleton-action"></span>
+                        </div>
+                    </div>
                 </div>
                 <div v-else-if="filteredArchive.length === 0 && archiveHasMore"
                     class="text-center py-10 text-gray-500 dark:text-gray-400">
@@ -325,6 +340,27 @@
                     <!-- السطر 5: التاريخ والوقت (أسفل البطاقة) -->
                     <div class="text-[11px] text-gray-400 text-end">
                         {{ formatDate(item.statusUpdatedAt || item.lastUpdate) }}
+                    </div>
+                </div>
+
+                <div v-if="archiveLoading && archivePageItems.length > 0" class="space-y-3"
+                    role="status" :aria-label="t('common.loading')" aria-busy="true">
+                    <div v-for="index in 2" :key="'archive-more-skeleton-' + index" class="parcel-skeleton-card"
+                        aria-hidden="true">
+                        <div class="parcel-skeleton-row">
+                            <span class="parcel-skeleton-block parcel-skeleton-type"></span>
+                            <span class="parcel-skeleton-block parcel-skeleton-tracking"></span>
+                            <span class="parcel-skeleton-block parcel-skeleton-location"></span>
+                        </div>
+                        <div class="parcel-skeleton-body">
+                            <span class="parcel-skeleton-block parcel-skeleton-name"></span>
+                            <span class="parcel-skeleton-block parcel-skeleton-detail"></span>
+                            <span class="parcel-skeleton-block parcel-skeleton-detail parcel-skeleton-detail-short"></span>
+                        </div>
+                        <div class="parcel-skeleton-footer">
+                            <span class="parcel-skeleton-block parcel-skeleton-status"></span>
+                            <span class="parcel-skeleton-block parcel-skeleton-action"></span>
+                        </div>
                     </div>
                 </div>
 

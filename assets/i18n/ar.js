@@ -214,6 +214,9 @@ window.i18n_ar = {
     "customer_history.empty": "لا يوجد سجل سابق لهذا العميل",
     "customer_history.loading": "جارٍ تحميل سجل العميل...",
     "customer_history.load_failed": "تعذر تحميل سجل العميل.",
+    "customer_history.cache_refresh_failed": "تعذر تحديث سجلات العميل محلياً؛ ستظهر عند توفر الاتصال.",
+    "customer_history.cache_save_failed": "تعذر حفظ سجلات العميل محلياً؛ تحقق من مساحة التخزين.",
+    "customer_history.cache_cleanup_failed": "تعذر تنظيف ذاكرة سجلات العميل المحلية.",
     "customer_history.copy_details": "نسخ التمييز والملاحظة للطرد الحالي",
     "customer_history.summary": "ملخص",
     "customer_history.total": "إجمالي",
@@ -997,7 +1000,7 @@ window.i18n_ar = {
     "login.error_cancelled": "تم إلغاء طلب تسجيل الدخول",
     // ============ الأرشيف ============
     "archive.title": "الأرشيف",
-    "archive.search_placeholder": "بحث ببداية رقم التتبع أو الاسم أو الهاتف...",
+    "archive.search_placeholder": "بحث برقم التتبع أو الاسم أو الهاتف أو الملاحظة...",
     "archive.all_statuses": "كل الحالات",
     "archive.show_more": "عرض المزيد",
     "archive.empty": "لا يوجد سجل أرشيفي",

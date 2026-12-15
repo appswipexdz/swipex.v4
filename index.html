@@ -502,10 +502,13 @@
                                                     class="w-7 h-7 flex items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-200 dark:hover:bg-emerald-800/50 transition">
                                                     <i class="fas fa-map-marker-alt text-xs"></i>
                                                 </div>
-                                                <div v-if="parcel.phone || parcel.phone2"
+                                                <div v-if="getCustomerHistoryCount(parcel) > 0"
                                                     @click.stop="openCustomerHistory(parcel)"
                                                     class="w-7 h-7 flex items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 hover:bg-blue-200 dark:hover:bg-blue-800/50 transition relative">
                                                     <i class="fas fa-book text-xs"></i>
+                                                    <span
+                                                        class="absolute -top-1 -right-1 min-w-4 h-4 px-0.5 bg-blue-500 rounded-full text-[9px] text-white font-bold flex items-center justify-center">{{
+                                                        getCustomerHistoryCount(parcel) }}</span>
                                                 </div>
                                                 <div v-if="parcel.openingAllowed === true"
                                                     class="w-7 h-7 flex items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400"
@@ -518,8 +521,11 @@
                                                     <i class="fas fa-box text-xs text-red-500"></i>
                                                 </div>
                                                 <div v-if="hasArchiveHistory(parcel)" @click.stop="showHistory(parcel)"
-                                                    class="w-7 h-7 flex items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 hover:bg-amber-200 transition">
+                                                    class="w-7 h-7 flex items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 hover:bg-amber-200 transition relative">
                                                     <i class="fas fa-history text-xs"></i>
+                                                    <span
+                                                        class="absolute -top-1 -right-1 min-w-4 h-4 px-0.5 bg-amber-500 rounded-full text-[9px] text-white font-bold flex items-center justify-center">{{
+                                                        getParcelHistoryCount(parcel) }}</span>
                                                 </div>
                                             </div>
                                         </div>

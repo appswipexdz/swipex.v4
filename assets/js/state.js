@@ -357,6 +357,7 @@ showYalidineMenu: false,
     _archiveOutboxSyncPromise: null,
     _archiveOnlineHandler: null,
     _archivePersistenceBlocked: false,
+    archiveIndicators: {},
     showArchiveExportDialog: false,
     // سجل العميل
     showCustomerHistory: false,
