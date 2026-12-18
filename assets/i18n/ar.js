@@ -656,6 +656,8 @@ window.i18n_ar = {
     "archive.showing": "يعرض {{shown}} من {{total}} طرد",
     "archive.loaded_page": "طرود هذه الدفعة: {{count}}",
     "archive.loading": "جارٍ تحميل الأرشيف...",
+    "archive.search_indexing": "جارٍ تجهيز البحث الكامل في الأرشيف: {{count}} سجل",
+    "archive.search_index_failed": "تعذر تجهيز فهرس البحث؛ سيستمر البحث صفحةً صفحة. أعد المحاولة لاحقاً.",
     "archive.no_matches_page": "لا توجد نتائج في هذه الدفعة. حمّل المزيد للمتابعة.",
     "archive.no_results": "لا توجد نتائج مطابقة.",
     "archive.load_more": "تحميل 30 طرداً إضافياً",

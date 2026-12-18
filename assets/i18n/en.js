@@ -665,6 +665,8 @@ window.i18n_en = {
     "archive.showing": "Showing {{shown}} of {{total}} parcels",
     "archive.loaded_page": "Parcels in this page: {{count}}",
     "archive.loading": "Loading archive...",
+    "archive.search_indexing": "Preparing full archive search: {{count}} records indexed",
+    "archive.search_index_failed": "Could not prepare the search index. Search will continue page by page; retry later.",
     "archive.no_matches_page": "No matches on this page. Load more to continue.",
     "archive.no_results": "No matching records.",
     "archive.load_more": "Load 30 more parcels",

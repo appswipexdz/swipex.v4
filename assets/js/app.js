@@ -309,20 +309,16 @@ const appOptions = {
         },
         archiveList() {
             return (this.archivePageItems || []).slice()
-                .sort((a, b) => new Date(b.lastUpdate || 0) - new Date(a.lastUpdate || 0));
+                .sort((a, b) => firestoreSync.compareArchiveItems(a, b));
         },
         archiveFilterContext() {
             let list = this.archiveList;
-            const q = String(this.archiveSearch || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
-            if (q) {
-                const phoneDigits = q.replace(/\D/g, '');
-                const isPhoneSearch = phoneDigits.length >= 5 && /^[\d\s()+.-]+$/.test(q);
-                const terms = isPhoneSearch ? [phoneDigits] : q.split(' ');
-                list = list.filter(item => {
-                    return Array.isArray(item.searchPrefixes) && terms.every(term =>
-                        item.searchPrefixes.some(prefix => String(prefix).startsWith(term))
-                    );
-                });
+            if (this.archiveSearch) {
+                list = list.filter((item) => firestoreSync.archiveSearchMatches(
+                    item.tracking,
+                    { events: item.events, latest: item },
+                    this.archiveSearch,
+                ));
             }
             if (this.archiveMunicipalityFilter) {
                 list = list.filter(item => item.municipality === this.archiveMunicipalityFilter);
@@ -331,6 +327,10 @@ const appOptions = {
                 list = list.filter(item => item.tag === this.archiveTagFilter);
             }
             return list;
+        },
+        archiveSearchNeedsIndex() {
+            return String(this.archiveSearch || '').split(/\s+/)
+                .some((term) => Array.from(term).length >= 3);
         },
         filteredArchive() {
             let list = this.archiveFilterContext;
@@ -478,25 +478,21 @@ const appOptions = {
             this.applyLanguageDirection();
         },
         archiveMunicipalityFilter() {
-            if (this.archiveTagFilter && !this.archiveTagOptions.includes(this.archiveTagFilter)) {
-                this.archiveTagFilter = '';
-            }
-            if (this.archiveStatusFilter && !this.archiveStatusOptions.some((status) => status.name === this.archiveStatusFilter)) {
-                this.archiveStatusFilter = '';
-            }
             this.archiveVisibleCount = 30;
+            this.scheduleArchiveReload();
         },
         archiveTagFilter() {
-            if (this.archiveStatusFilter && !this.archiveStatusOptions.some((status) => status.name === this.archiveStatusFilter)) {
-                this.archiveStatusFilter = '';
-            }
             this.archiveVisibleCount = 30;
+            this.scheduleArchiveReload();
+        },
+        archiveStatusFilter() {
+            this.archiveVisibleCount = 30;
+            this.scheduleArchiveReload();
         },
         archiveSearch() {
             this.archiveVisibleCount = 30;
-            if (this.appPage !== 'archive') return;
-            clearTimeout(this._archiveSearchTimer);
-            this._archiveSearchTimer = setTimeout(() => this.loadArchivePage(true), 250);
+            if (!this.archiveSearchNeedsIndex) this.archiveSearchIndexError = '';
+            this.scheduleArchiveReload();
         }
     },
     

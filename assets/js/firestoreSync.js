@@ -8,6 +8,7 @@ const firestoreSync = {
     _settingsDeletedSentinel: '__swipex_deleted_setting_v1__',
     _settingsNeedsOverlayRebase: false,
     _settingsOverlayKeys: [],
+    _archiveSearchIndexVersion: 2,
 
     // تخطي التحميل الأولي (يستخدم عند العمل داخل جلسة تعاونية)
     skipInitialLoadCheck() {
@@ -529,10 +530,82 @@ const firestoreSync = {
         }, null);
     },
 
+    compareArchiveItems(left, right) {
+        const getSortAt = (item) => {
+            const indexed = Number(item && item.archiveSortAt);
+            if (Number.isFinite(indexed) && indexed !== 0) return indexed;
+            const timestamp = new Date(item && (item.lastUpdate || item.statusUpdatedAt) || 0).getTime();
+            return Number.isFinite(timestamp) ? timestamp : 0;
+        };
+        const timeDifference = getSortAt(right) - getSortAt(left);
+        if (timeDifference) return timeDifference;
+        const leftTracking = String(left && left.tracking || '');
+        const rightTracking = String(right && right.tracking || '');
+        return leftTracking === rightTracking ? 0 : (leftTracking > rightTracking ? -1 : 1);
+    },
+
+    normalizeArchiveSearchText(value) {
+        return String(value || '')
+            .normalize('NFKC')
+            .toLocaleLowerCase()
+            .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+    },
+
+    getArchiveSearchQuery(search) {
+        const raw = String(search || '').trim();
+        return this.normalizeArchiveSearchText(raw)
+            .split(/\s+/)
+            .map((term) => /^[\d()+.-]+$/.test(term) ? term.replace(/\D/g, '') : term)
+            .filter(Boolean)
+            .join(' ');
+    },
+
+    getArchiveSearchFields(tracking, entry) {
+        const latest = this.getArchiveLatest(entry) || {};
+        const events = Array.isArray(entry && entry.events) ? entry.events : [latest];
+        const fields = [
+            tracking,
+            String(tracking || '').replace(/\D/g, ''),
+            latest.receiver,
+            latest.phone,
+            latest.phone2,
+        ];
+        const phoneValues = [latest.phone, latest.phone2];
+        events.forEach((event) => {
+            if (!event) return;
+            fields.push(event.receiver, event.phone, event.phone2);
+            phoneValues.push(event.phone, event.phone2);
+        });
+        const subTrackings = Array.isArray(latest.subTrackings) ? latest.subTrackings : [];
+        subTrackings.forEach((item) => fields.push(item && (item.tracking || item.pin)));
+        let notesLength = 0;
+        if (latest.notes) {
+            const latestNote = String(latest.notes);
+            fields.push(latestNote.slice(0, 5000));
+            notesLength = Math.min(latestNote.length, 5000);
+        }
+        events.forEach((event) => {
+            if (!event || notesLength >= 5000) return;
+            const note = String(event.notes || '');
+            const remaining = 5000 - notesLength;
+            if (note.length) {
+                fields.push(note.slice(0, remaining));
+                notesLength += Math.min(note.length, remaining);
+            }
+        });
+        phoneValues.forEach((phone) => fields.push(String(phone || '').replace(/\D/g, '')));
+        return fields
+            .map((value) => this.normalizeArchiveSearchText(value))
+            .filter(Boolean);
+    },
+
     getArchiveSearchPrefixes(tracking, entry) {
         const latest = this.getArchiveLatest(entry) || {};
         const fields = [
             tracking,
+            String(tracking || '').replace(/\D/g, ''),
             latest.receiver,
             latest.phone,
             latest.phone2,
@@ -544,7 +617,7 @@ const firestoreSync = {
         ];
         const prefixes = new Set();
         fields.forEach((value) => {
-            const text = String(value || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+            const text = this.normalizeArchiveSearchText(value);
             if (!text) return;
             [text, ...text.split(/\s+/)].forEach((part) => {
                 for (let length = 1; length <= Math.min(part.length, 32); length += 1) {
@@ -553,10 +626,7 @@ const firestoreSync = {
                 prefixes.add(part);
             });
         });
-        String(latest.notes || '')
-            .trim()
-            .toLocaleLowerCase()
-            .replace(/\s+/g, ' ')
+        this.normalizeArchiveSearchText(latest.notes || '')
             .split(/\s+/)
             .filter(Boolean)
             .slice(0, 256)
@@ -569,12 +639,38 @@ const firestoreSync = {
         return Array.from(prefixes);
     },
 
+    getArchiveSearchTrigrams(tracking, entry) {
+        const trigrams = new Set();
+        for (const field of this.getArchiveSearchFields(tracking, entry)) {
+            if (trigrams.size >= 7000) break;
+            const characters = Array.from(field);
+            for (let index = 0; index <= characters.length - 3; index += 1) {
+                trigrams.add(characters.slice(index, index + 3).join(''));
+            }
+        }
+        return Array.from(trigrams);
+    },
+
+    archiveSearchMatches(tracking, entry, search) {
+        const query = this.getArchiveSearchQuery(search);
+        if (!query) return true;
+        const terms = query.split(/\s+/).filter(Boolean);
+        const fields = this.getArchiveSearchFields(tracking, entry);
+        const prefixes = this.getArchiveSearchPrefixes(tracking, entry);
+        return terms.every((term) => {
+            if (Array.from(term).length < 3) return prefixes.some((prefix) => prefix.startsWith(term));
+            return fields.some((field) => field.includes(term));
+        });
+    },
+
     getArchiveIndexFields(tracking, entry) {
         const latest = this.getArchiveLatest(entry) || {};
         const timestamp = new Date(latest.lastUpdate || latest.statusUpdatedAt || 0).getTime();
         return {
             archiveSortAt: Number.isFinite(timestamp) ? timestamp : 0,
             searchPrefixes: this.getArchiveSearchPrefixes(tracking, entry),
+            searchTrigrams: this.getArchiveSearchTrigrams(tracking, entry),
+            searchIndexVersion: this._archiveSearchIndexVersion,
         };
     },
 
@@ -584,7 +680,79 @@ const firestoreSync = {
         const root = window.db.collection('users').doc(uid);
         const markerRef = root.collection('_syncMeta').doc('archiveIndexV1');
         const marker = await markerRef.get();
-        return marker.exists ? marker.data() : null;
+        const searchMarker = await root.collection('_syncMeta').doc('archiveSearchIndexV2').get();
+        return {
+            ...(marker.exists ? marker.data() : {}),
+            searchIndexReady: searchMarker.exists && searchMarker.data().ready === true,
+            searchIndexProcessed: searchMarker.exists ? searchMarker.data().processed || 0 : 0,
+        };
+    },
+
+    async backfillArchiveSearchIndexBatch(batchSize = 50) {
+        const uid = this.getUid();
+        if (!uid || !window.db) throw new Error('لا يوجد اتصال بحساب Firestore');
+        const root = window.db.collection('users').doc(uid);
+        const archive = root.collection('archive_v2');
+        const markerRef = root.collection('_syncMeta').doc('archiveSearchIndexV2');
+        const owner = this.getDeviceId();
+        const now = Date.now();
+        const acquired = await window.db.runTransaction(async (transaction) => {
+            const snapshot = await transaction.get(markerRef);
+            const marker = snapshot.exists ? snapshot.data() : {};
+            if (marker.ready === true) return { ready: true, cursor: null, processed: marker.processed || 0 };
+            if (marker.leaseUntil > now && marker.leaseOwner !== owner) {
+                return { ready: false, locked: true, cursor: null, processed: marker.processed || 0 };
+            }
+            transaction.set(markerRef, {
+                leaseOwner: owner,
+                leaseUntil: now + 60000,
+                ready: false,
+                version: this._archiveSearchIndexVersion,
+            }, { merge: true });
+            return {
+                ready: false,
+                locked: false,
+                cursor: marker.cursor || null,
+                processed: marker.processed || 0,
+            };
+        });
+        if (acquired.ready || acquired.locked) return acquired;
+
+        let query = archive.orderBy(firebase.firestore.FieldPath.documentId()).limit(batchSize);
+        if (acquired.cursor) query = query.startAfter(acquired.cursor);
+        const snapshot = await query.get();
+        if (!snapshot.docs.length) {
+            await markerRef.set({
+                ready: true,
+                completedAt: firebase.firestore.FieldValue.serverTimestamp(),
+                leaseOwner: null,
+                leaseUntil: 0,
+                version: this._archiveSearchIndexVersion,
+            }, { merge: true });
+            return { ready: true, locked: false, processed: acquired.processed };
+        }
+
+        const batch = window.db.batch();
+        snapshot.docs.forEach((document) => {
+            const entry = document.data();
+            const indexFields = this.getArchiveIndexFields(document.id, entry);
+            batch.set(document.ref, {
+                archiveSortAt: indexFields.archiveSortAt,
+                searchTrigrams: indexFields.searchTrigrams,
+                searchIndexVersion: this._archiveSearchIndexVersion,
+            }, { merge: true });
+        });
+        const processed = acquired.processed + snapshot.docs.length;
+        batch.set(markerRef, {
+            cursor: snapshot.docs[snapshot.docs.length - 1].id,
+            processed,
+            ready: false,
+            leaseOwner: null,
+            leaseUntil: 0,
+            version: this._archiveSearchIndexVersion,
+        }, { merge: true });
+        await batch.commit();
+        return { ready: false, locked: false, processed };
     },
 
     async loadArchivePage({ pageSize = 30, cursor = null, search = '' } = {}) {
@@ -597,12 +765,13 @@ const firestoreSync = {
             console.warn('تعذر تحميل بيانات فهرس الأرشيف؛ سيستمر التحميل دونها:', error);
         }
         let query = window.db.collection('users').doc(uid).collection('archive_v2');
-        const searchText = String(search || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
-        const prefix = searchText.split(' ')[0];
-        const phoneDigits = searchText.replace(/[\s()+.-]/g, '');
-        const isPhoneSearch = /^\d{5,}$/.test(phoneDigits) && /^[\d\s()+.-]+$/.test(searchText);
-        if (isPhoneSearch) {
-            query = query.where('searchPrefixes', 'array-contains', prefix);
+        const searchText = this.getArchiveSearchQuery(search);
+        const searchTerms = searchText.split(/\s+/).filter(Boolean);
+        const longTerm = searchTerms.find((term) => Array.from(term).length >= 3);
+        if (longTerm && index && index.searchIndexReady) {
+            query = query.where('searchTrigrams', 'array-contains', Array.from(longTerm).slice(0, 3).join(''));
+        } else if (searchTerms.length && !longTerm) {
+            query = query.where('searchPrefixes', 'array-contains', searchTerms[0]);
         }
         query = query.orderBy('archiveSortAt', 'desc')
             .orderBy(firebase.firestore.FieldPath.documentId(), 'desc')
@@ -732,9 +901,9 @@ const firestoreSync = {
         const uid = this.getUid();
         if (!uid || !window.db || !Array.isArray(entries) || !entries.length) return false;
         try {
-            for (let index = 0; index < entries.length; index += 400) {
+            for (let index = 0; index < entries.length; index += 100) {
                 const batch = window.db.batch();
-                entries.slice(index, index + 400).forEach(({ tracking, entry }) => {
+                entries.slice(index, index + 100).forEach(({ tracking, entry }) => {
                     const ref = window.db.collection('users').doc(uid).collection('archive_v2').doc(tracking);
                     batch.set(ref, {
                         ...entry,

@@ -665,6 +665,8 @@ window.i18n_fr = {
     "archive.showing": "Affichage de {{shown}} sur {{total}} colis",
     "archive.loaded_page": "Colis dans cette page : {{count}}",
     "archive.loading": "Chargement des archives...",
+    "archive.search_indexing": "Préparation de la recherche complète : {{count}} archives indexées",
+    "archive.search_index_failed": "Impossible de préparer l’index. La recherche continue page par page ; réessayez plus tard.",
     "archive.no_matches_page": "Aucun résultat sur cette page. Chargez la suite.",
     "archive.no_results": "Aucun résultat correspondant.",
     "archive.load_more": "Charger 30 colis supplémentaires",

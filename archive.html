@@ -92,6 +92,13 @@
                     </button>
                 </div>
             </div>
+            <p v-if="archiveSearchNeedsIndex && archiveIndexMeta && !archiveIndexMeta.searchIndexReady"
+                class="mx-3 mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('archive.search_indexing', { count: archiveIndexMeta.searchIndexProcessed || 0 }) }}
+            </p>
+            <p v-if="archiveSearchIndexError" class="mx-3 mt-1 text-xs text-amber-700 dark:text-amber-300">
+                {{ archiveSearchIndexError }}
+            </p>
 
             <transition name="fade">
                 <div v-if="showArchiveExportDialog" class="fixed inset-0 z-[300] flex items-center justify-center p-4"
